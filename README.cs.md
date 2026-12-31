@@ -102,18 +102,13 @@ Pomocí ikony v řádku nabídek můžete změnit umístění, doladit posun, za
 
 ## Požadavky
 
-macOS 13 nebo novější, Apple silicon i Intel. Rozložení oken Finderu se mezi verzemi macOS liší. Nastavení polohy popisuje [Doladění](#doladění).
+macOS 13 nebo novější, Apple silicon i Intel. Rozložení oken Finderu se mezi verzemi macOS liší.
 
 ## První spuštění
 
-1. Zvolte, zda vyhradit řádek a spouštět aplikaci po přihlášení, a klikněte na **Pokračovat**:
-   - **Vyhradit ve Finderu řádek**: Finder pak pod panelem nástrojů drží prázdný řádek (řádek panelů) a adresní řádek leží přesně na něm, takže nic nezakrývá. Nová okna Finderu ho dostanou automaticky; v oknech, která už jsou otevřená, jednou zvolte **Zobrazení → Zobrazit řádek panelů**.
-   - **Spouštět po přihlášení**: jinak řádek po restartu zmizí, dokud aplikaci znovu neotevřete.
+1. Pokud chcete mít řádek k dispozici automaticky, zvolte **Spouštět po přihlášení** a klikněte na **Pokračovat**.
 2. macOS se zeptá, jestli smí Finder Address Bar (Fork) **ovládat Finder**. Povolte to, aby aplikace mohla zjistit a změnit složku zobrazenou v okně Finderu.
-3. V řádku nabídek se objeví ikona složky. Všechno ostatní je v její nabídce.
-
-> [!NOTE]
-> Bez vyhrazeného řádku adresní řádek funguje taky, jen v zobrazení seznamu leží přes záhlaví sloupců a v ostatních zobrazeních přes horní část první položky.
+3. Ve Finderu zvolte **Zobrazení → Zobrazit řádek cesty**. Adresní řádek využije toto místo. Ikona složky v řádku nabídek, ⌘L a ⌃L otevřou pole pro zadání cesty.
 
 ## Další informace
 
@@ -125,7 +120,7 @@ Finder nejde rozšířit o skutečný řádek v panelu nástrojů, takže jde o 
 
 1. Přes AppleScript se Finderu ptá, která okna jsou otevřená a jakou složku zobrazují.
 2. Polohu oken čte z window serveru.
-3. Přes každé okno Finderu položí panel bez rámečku a drží ho nad tím oknem, takže vypadá jako součást okna.
+3. V okně Finderu nahradí vestavěný řádek cesty editovatelným panelem.
 4. Po stisku Enteru řekne Finderu, aby dané okno přepnul na novou složku. Soubory a webové adresy předá aplikaci, která je otevře.
 
 </details>
@@ -134,23 +129,8 @@ Finder nejde rozšířit o skutečný řádek v panelu nástrojů, takže jde o 
 <summary><b>Doladění</b></summary>
 <br>
 
-Volby **Posunout o bod výš** a **Posunout o bod níž** v nabídce řádek posunou, pokud nesedí.
-
-Rozměry se dají změnit příkazem `defaults`, například:
-
-```bash
-defaults write io.github.hartmannjanhighcat.finder-address-bar toolbarHeight -float 52
-```
-
 | Klíč | Výchozí | Význam |
 | --- | --- | --- |
-| `toolbarHeight` | 52 | Výška panelu nástrojů Finderu |
-| `titlebarHeight` | 28 | Výška záhlaví okna, když je panel nástrojů skrytý |
-| `tabBarHeight` | 36 v macOS 26 a novějším, jinak 28 | Výška vyhrazená pro panely Finderu, je-li adresní řádek pod nimi |
-| `barHeight` | 28 | Výška vyhrazená pro adresní řádek včetně svislých okrajů |
-| `sidebarGap` | 8 | Mezera mezi bočním panelem a oblastí se soubory |
-| `pathBarHeight` | 30 | Výška řádku cesty Finderu (umístění dole) |
-| `statusBarHeight` | 28 | Výška stavového řádku Finderu (umístění dole) |
 | `terminal` | `com.apple.Terminal` | Bundle ID terminálu pro `cmd` a *Otevřít v terminálu*, např. `com.googlecode.iterm2` |
 
 Když se něco chová divně, příkaz `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` zapne výpis toho, co aplikace dělá (viz aplikace Konzole).
@@ -170,11 +150,9 @@ Když se něco chová divně, příkaz `defaults write io.github.hartmannjanhigh
 <summary><b>Omezení</b></summary>
 <br>
 
-- Je to překryv, takže se při tažení nebo změně velikosti okna o zlomek vteřiny opožďuje.
-- Při volbě **Pod panelem nástrojů** zůstává řádek nahoře i u okna s více panely. Využije volné místo nad oknem nebo se u okraje obrazovky zobrazí hned pod panely Finderu. Panely i tlačítko **+** zůstanou dostupné. Řádek uvnitř okna může překrýt záhlaví sloupců nebo první položku.
-- V okně s jedním panelem adresní řádek ve vyhrazeném místě překrývá tlačítko **+**. Další panel otevřete klávesami ⌘T.
+- Překryv sleduje Finder po celou dobu přesouvání nebo změny velikosti. macOS jej vykresluje jako samostatné okno, takže může být patrné malé zpoždění.
+- Trvalý adresní řádek vyžaduje viditelný řádek cesty Finderu. Pokud ho skryjete, pole pro zadání cesty otevřete ikonou v řádku nabídek nebo klávesami ⌘L či ⌃L.
 - *Otevřít v novém okně* neumí místo okna otevřít panel: Finder k tomu bez oprávnění Zpřístupnění nenabízí žádnou cestu.
-- Zkoušeno na macOS 26 s výchozím panelem nástrojů Finderu. Jiné verze a styly panelu můžou potřebovat doladění popsané výše.
 
 </details>
 
@@ -182,7 +160,7 @@ Když se něco chová divně, příkaz `defaults write io.github.hartmannjanhigh
 <summary><b>Odinstalace</b></summary>
 <br>
 
-V nabídce u ikony v řádku nabídek vypněte **Spouštět po přihlášení**, aplikaci ukončete a smažte. Pokud nechcete prázdný řádek, zvolte ve Finderu **Zobrazení → Skrýt řádek panelů**. Nastavení odstraníte takto:
+V nabídce u ikony v řádku nabídek vypněte **Spouštět po přihlášení**, aplikaci ukončete a smažte. Nastavení odstraníte takto:
 
 ```bash
 defaults delete io.github.hartmannjanhighcat.finder-address-bar

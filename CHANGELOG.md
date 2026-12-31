@@ -2,6 +2,16 @@
 
 English first, then Czech. / Nejdřív anglicky, pak česky.
 
+## v1.4.7
+
+- The address bar follows Finder more closely during fast drags and window resizes.
+- The editable address bar uses the reserved path row at the bottom of the Finder window. The folder icon and ⌘L or ⌃L also open the editor.
+
+Česky:
+
+- Adresní řádek přesněji sleduje Finder při rychlém přesouvání a změně velikosti okna.
+- Editovatelný adresní řádek využívá vyhrazený řádek cesty ve spodní části okna Finderu. Pole lze otevřít také ikonou složky nebo klávesami ⌘L či ⌃L.
+
 ## v1.4.6
 
 - Top placement stays at the top for tabbed Finder windows. If the bar cannot fit above the window, it sits below the native tabs.

@@ -102,18 +102,13 @@ Use the menu bar icon to position the bar, adjust its offset, launch at login or
 
 ## Requirements
 
-macOS 13 or later, Apple silicon or Intel. Finder's window layout varies between macOS versions. See [Tuning](#tuning) for alignment controls.
+macOS 13 or later, Apple silicon or Intel. Finder's window layout varies between macOS versions.
 
 ## First launch
 
-1. Choose whether to reserve a row and start at login, then click **Continue**:
-   - **Reserve a row in Finder**: Finder then keeps an empty row under the toolbar (its tab bar) and the address bar sits exactly on it, so it covers nothing. New Finder windows get the row automatically; in windows that are already open choose **View → Show Tab Bar** once.
-   - **Start at login**: otherwise the bar disappears after a restart until you open the app again.
+1. Select **Start at login** if you want the bar to be available automatically, then click **Continue**.
 2. macOS asks whether Finder Address Bar (Fork) may **control Finder**. Allow it so the app can read and change the folder shown in a Finder window.
-3. A folder icon appears in the menu bar. Everything else is in its menu.
-
-> [!NOTE]
-> Without the reserved row the bar still works, but it lies over the column headers in list view, or over the top of the first item in the other views.
+3. In Finder, choose **View → Show Path Bar**. The address bar uses that reserved space. Click the folder icon in the menu bar, or press ⌘L or ⌃L, to edit the path.
 
 ## More
 
@@ -125,7 +120,7 @@ Finder cannot be extended with a real toolbar row, so this is a small background
 
 1. It asks Finder over AppleScript which windows are open and which folder each one shows.
 2. It reads the window positions from the window server.
-3. It places a borderless panel over each Finder window and keeps it above that window, so the panel looks like part of the window.
+3. It replaces the existing path row inside Finder with an editable panel.
 4. When you press Enter it tells Finder to point that window at the new folder. Files and web addresses go to the app that opens them.
 
 </details>
@@ -134,23 +129,8 @@ Finder cannot be extended with a real toolbar row, so this is a small background
 <summary><b>Tuning</b></summary>
 <br>
 
-**Move Up 1 pt** and **Move Down 1 pt** in the menu shift the bar if it does not line up.
-
-The layout numbers can be changed with `defaults`, for example:
-
-```bash
-defaults write io.github.hartmannjanhighcat.finder-address-bar toolbarHeight -float 52
-```
-
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `toolbarHeight` | 52 | Height of the Finder toolbar |
-| `titlebarHeight` | 28 | Height of the title bar when the toolbar is hidden |
-| `tabBarHeight` | 36 on macOS 26+, 28 on earlier versions | Height reserved for Finder's tabs when the address bar sits below them |
-| `barHeight` | 28 | Height reserved for the address bar, including its vertical margins |
-| `sidebarGap` | 8 | Gap between the sidebar and the file area |
-| `pathBarHeight` | 30 | Height of Finder's path bar (bottom placement) |
-| `statusBarHeight` | 28 | Height of Finder's status bar (bottom placement) |
 | `terminal` | `com.apple.Terminal` | Bundle ID of the terminal for `cmd` and *Open in Terminal*, e.g. `com.googlecode.iterm2` |
 
 If something misbehaves, `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` makes the app log what it does (see Console.app).
@@ -170,11 +150,9 @@ If something misbehaves, `defaults write io.github.hartmannjanhighcat.finder-add
 <summary><b>Limitations</b></summary>
 <br>
 
-- It is an overlay, so it trails a fraction of a second behind while you drag or resize a window.
-- With multiple tabs, **Below the Toolbar** keeps the address bar in the upper area. It uses clear space above the window when available and sits just under Finder's tabs at the display edge. The native tabs and **+** button stay accessible. The in-window position can cover the first row or the column headings.
-- In a single-tab window using the reserved row, the address bar covers the **+** button. Press ⌘T to open the next tab.
+- The overlay tracks Finder throughout a drag or resize. macOS draws it as a separate window, so a small delay can still be visible.
+- The persistent address bar needs Finder’s path row. When it is hidden, the menu bar icon, ⌘L, or ⌃L opens the editor.
 - *Open in New Window* cannot open a tab instead: Finder offers no way to do that without the Accessibility permission.
-- Tested on macOS 26 with the default Finder toolbar. Other versions and toolbar styles may need the tuning above.
 
 </details>
 
@@ -182,7 +160,7 @@ If something misbehaves, `defaults write io.github.hartmannjanhighcat.finder-add
 <summary><b>Uninstall</b></summary>
 <br>
 
-Turn off **Launch at Login** in the menu bar icon, quit, and delete the app. In Finder choose **View → Hide Tab Bar** if you do not want the empty row. To remove the settings:
+Turn off **Launch at Login** in the menu bar icon, quit, and delete the app. To remove the settings:
 
 ```bash
 defaults delete io.github.hartmannjanhighcat.finder-address-bar
