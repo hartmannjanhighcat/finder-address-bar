@@ -5,7 +5,7 @@ import ServiceManagement
 // MARK: - Settings
 
 enum Placement: String {
-    case top     // under the toolbar, or just outside a tabbed Finder window
+    case top     // in the upper area, with the native tabs kept clear
     case bottom  // at the bottom, over Finder's path bar
 }
 
@@ -17,10 +17,10 @@ enum Prefs {
             "placement": Placement.top.rawValue,
             "toolbarHeight": 52.0,
             "titlebarHeight": 28.0,
+            "tabBarHeight": ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? 36.0 : 28.0,
             "statusBarHeight": 28.0,
             "barHeight": 28.0,
             "pathBarHeight": 30.0,
-            "windowCornerRadius": 26.0,
             "sidebarGap": 8.0,
             "offset": 0.0,
         ])
@@ -58,7 +58,6 @@ struct FinderWindow {
     let sidebarWidth: CGFloat
     let toolbarVisible: Bool
     let statusBarVisible: Bool
-    let pathBarVisible: Bool
     let collapsed: Bool
     let bounds: CGRect
 }
@@ -86,19 +85,17 @@ final class FinderBridge: @unchecked Sendable {
         	set cs to collapsed of every Finder window
         	set tvs to toolbar visible of every Finder window
         	set sbs to statusbar visible of every Finder window
-            set pbs to pathbar visible of every Finder window
         	set sws to sidebar width of every Finder window
             set currentIDs to id of every Finder window
         end tell
         set n to count of ids
         if currentIDs is not equal to ids then error number \(windowsChangedError)
-        repeat with valuesByWindow in {urls, bs, cs, tvs, sbs, pbs, sws}
-            if (count of (contents of valuesByWindow)) is not n then error number \(windowsChangedError)
-        end repeat
+        if (count of urls) is not n or (count of bs) is not n or (count of cs) is not n then error number \(windowsChangedError)
+        if (count of tvs) is not n or (count of sbs) is not n or (count of sws) is not n then error number \(windowsChangedError)
         set out to ""
         repeat with i from 1 to n
         	set b to item i of bs
-            set out to out & (item i of ids) & tab & (item i of sws) & tab & (item i of tvs) & tab & (item i of sbs) & tab & (item i of pbs) & tab & (item i of cs) & tab & (item 1 of b) & tab & (item 2 of b) & tab & (item 3 of b) & tab & (item 4 of b) & tab & (item i of urls) & linefeed
+            set out to out & (item i of ids) & tab & (item i of sws) & tab & (item i of tvs) & tab & (item i of sbs) & tab & (item i of cs) & tab & (item 1 of b) & tab & (item 2 of b) & tab & (item 3 of b) & tab & (item 4 of b) & tab & (item i of urls) & linefeed
         end repeat
         return out
         """
@@ -236,14 +233,14 @@ final class FinderBridge: @unchecked Sendable {
 
     private static func parse(_ output: String) -> [FinderWindow] {
         output.split(separator: "\n").compactMap { line in
-            let f = line.split(separator: "\t", maxSplits: 10, omittingEmptySubsequences: false).map(String.init)
-            guard f.count == 11, let id = Int(f[0]),
-                  let left = Double(f[6]), let top = Double(f[7]), let right = Double(f[8]), let bottom = Double(f[9])
+            let f = line.split(separator: "\t", maxSplits: 9, omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 10, let id = Int(f[0]),
+                  let left = Double(f[5]), let top = Double(f[6]), let right = Double(f[7]), let bottom = Double(f[8])
             else { return nil }
             let toolbarVisible = f[2] == "true"
             return FinderWindow(
-                id: id, path: path(fromURL: f[10]), sidebarWidth: toolbarVisible ? CGFloat(Double(f[1]) ?? 0) : 0,
-                toolbarVisible: toolbarVisible, statusBarVisible: f[3] == "true", pathBarVisible: f[4] == "true", collapsed: f[5] == "true",
+                id: id, path: path(fromURL: f[9]), sidebarWidth: toolbarVisible ? CGFloat(Double(f[1]) ?? 0) : 0,
+                toolbarVisible: toolbarVisible, statusBarVisible: f[3] == "true", collapsed: f[4] == "true",
                 bounds: CGRect(x: left, y: top, width: right - left, height: bottom - top))
         }
     }
@@ -258,18 +255,33 @@ enum FinderTabBar {
     private static let finder = "com.apple.finder" as CFString
 
     /// Finder scripts expose every tab as a window. Only the selected tab normally has an on-screen
-    /// window with that frame. Keep known groups through the brief overlap while switching tabs.
-    static func groups(for windows: [FinderWindow], visibleIDs: Set<Int>, preserving previous: [Set<Int>]) -> [Set<Int>] {
-        var groups: [Set<Int>] = []
-        var classified = Set<Int>()
-        for window in windows where !classified.contains(window.id) {
-            let ids = Set(windows.lazy.filter { $0.bounds == window.bounds }.map(\.id))
-            classified.formUnion(ids)
-            guard ids.count > 1 else { continue }
-            if ids.intersection(visibleIDs).count == 1 {
-                groups.append(ids)
-            } else {
-                groups += previous.map { $0.intersection(ids) }.filter { $0.count > 1 }
+    /// window with that frame. Inactive tabs can report stale bounds after a window moves or resizes.
+    static func groups(for windows: [FinderWindow], visibleIDs: Set<Int>, preserving previous: [Set<Int>],
+                       recentBounds: [Int: CGRect] = [:]) -> [Set<Int>] {
+        let currentIDs = Set(windows.map(\.id))
+        var groups: [Set<Int>] = previous.compactMap { group in
+            let members = group.intersection(currentIDs)
+            guard members.count > 1 else { return nil }
+            let visible = windows.filter { members.contains($0.id) && visibleIDs.contains($0.id) }
+            if let first = visible.first, visible.contains(where: { $0.bounds != first.bounds }) {
+                return nil  // tabs have become separate visible windows
+            }
+            return members
+        }
+        func merge(_ ids: Set<Int>) {
+            guard ids.count > 1, ids.intersection(visibleIDs).count == 1 else { return }
+            let matching = groups.filter { !$0.isDisjoint(with: ids) }
+            let combined = matching.reduce(ids) { $0.union($1) }
+            guard combined.intersection(visibleIDs).count == 1 else { return }
+            groups.removeAll { !$0.isDisjoint(with: ids) }
+            groups.append(combined)
+        }
+        for window in windows where visibleIDs.contains(window.id) {
+            merge(Set(windows.lazy.filter { $0.bounds == window.bounds }.map(\.id)))
+            // A new tab inherits its window's position. Finder may grow the window to fit
+            // that tab and keep reporting old bounds for all of the inactive tabs.
+            if let frame = recentBounds[window.id] {
+                merge(Set(windows.lazy.filter { recentBounds[$0.id]?.origin == frame.origin }.map(\.id)))
             }
         }
         return groups
@@ -568,40 +580,59 @@ enum FolderMenus {
 
 // MARK: - The bar
 
+private extension NSImage {
+    static func roundedMask(radius: CGFloat) -> NSImage {
+        let size = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+}
+
 final class BarBackgroundView: NSView {
-    /// Bottom corner radii (left, right); non-zero only where the bar sits in a rounded window corner.
-    var bottomRadii = NSSize.zero { didSet { needsDisplay = true } }
+    private static let cornerRadius: CGFloat = 12
     var highlight: NSColor? { didSet { needsDisplay = true } }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let shape = outline(bounds)
-        NSColor.windowBackgroundColor.setFill()
-        shape.fill()
-
-        let border = outline(bounds.insetBy(dx: highlight == nil ? 0.5 : 1, dy: highlight == nil ? 0.5 : 1))
-        border.lineWidth = highlight == nil ? 1 : 2
-        let separator = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            ? NSColor.separatorColor
-            : NSColor.separatorColor.withAlphaComponent(0.32)
-        (highlight ?? separator).setStroke()
-        border.stroke()
+    func materialView() -> NSView {
+        autoresizingMask = [.width, .height]
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = Self.cornerRadius
+            glass.contentView = self
+            return glass
+        }
+        #endif
+        let effect = NSVisualEffectView()
+        effect.material = .popover
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.maskImage = .roundedMask(radius: Self.cornerRadius)
+        effect.addSubview(self)
+        return effect
     }
 
-    private func outline(_ rect: NSRect) -> NSBezierPath {
-        let left = bottomRadii.width, right = bottomRadii.height
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: rect.minX, y: rect.maxY))
-        path.line(to: NSPoint(x: rect.minX, y: rect.minY + left))
-        if left > 0 {
-            path.appendArc(withCenter: NSPoint(x: rect.minX + left, y: rect.minY + left), radius: left, startAngle: 180, endAngle: 270)
-        }
-        path.line(to: NSPoint(x: rect.maxX - right, y: rect.minY))
-        if right > 0 {
-            path.appendArc(withCenter: NSPoint(x: rect.maxX - right, y: rect.minY + right), radius: right, startAngle: 270, endAngle: 360)
-        }
-        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY))
-        path.close()
-        return path
+    override func draw(_ dirtyRect: NSRect) {
+        // The panel floats over Finder and sometimes the desktop. Keep the path legible on either backdrop.
+        let surface = bounds.insetBy(dx: 1, dy: 1)
+        guard !surface.isEmpty else { return }
+        let surfaceRadius = min(Self.cornerRadius - 1, surface.height / 2)
+        NSColor.windowBackgroundColor.withAlphaComponent(0.7).setFill()
+        NSBezierPath(roundedRect: surface, xRadius: surfaceRadius, yRadius: surfaceRadius).fill()
+
+        guard let highlight else { return }
+        let inset = bounds.insetBy(dx: 1.5, dy: 1.5)
+        let radius = min(Self.cornerRadius - 1.5, inset.height / 2)
+        let border = NSBezierPath(roundedRect: inset, xRadius: radius, yRadius: radius)
+        border.lineWidth = 2
+        highlight.setStroke()
+        border.stroke()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -1056,7 +1087,7 @@ final class SuggestionPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle, .fullScreenAuxiliary]
         effect.material = .menu
         effect.state = .active
-        effect.maskImage = Self.roundedMask(radius: 8)
+        effect.maskImage = .roundedMask(radius: 8)
         contentView = effect
     }
 
@@ -1104,17 +1135,6 @@ final class SuggestionPanel: NSPanel {
         return items[next]
     }
 
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let size = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
 }
 
 final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
@@ -1183,7 +1203,8 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             self.onSubmit?(self, path)
         }
 
-        contentView = background
+        contentView = background.materialView()
+        background.frame = contentView?.bounds ?? .zero
         for view in [icon, field, crumbs] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(view)
@@ -1225,11 +1246,6 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     }
 
     var isEditing: Bool { field.currentEditor() != nil }
-
-    var bottomRadii: NSSize {
-        get { background.bottomRadii }
-        set { if background.bottomRadii != newValue { background.bottomRadii = newValue } }
-    }
 
     func update(path newPath: String) {
         if newPath != path {
@@ -1433,6 +1449,7 @@ final class Controller: NSObject {
     private let shortcuts = Shortcuts()
     private var windows: [Int: FinderWindow] = [:]
     private var visibleFinderIDs = Set<Int>()
+    private var recentFinderBounds: [Int: CGRect] = [:]
     private var tabGroups: [Set<Int>] = []
     private var bars: [Int: BarPanel] = [:]
     private var finderPID: pid_t?
@@ -1486,7 +1503,7 @@ final class Controller: NSObject {
 
     /// `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` logs what the tracking does.
     private func debug(_ message: @autoclosure () -> String) {
-        if UserDefaults.standard.bool(forKey: "debug") { NSLog("FinderPathBar: \(message())") }
+        if UserDefaults.standard.bool(forKey: "debug") { NSLog("%@", "FinderPathBar: \(message())") }
     }
 
     @objc private func activeApplicationChanged() {
@@ -1639,7 +1656,7 @@ final class Controller: NSObject {
                     self.poll()
                 }
             case .failure(let error):
-                NSLog("FinderPathBar: listing windows failed: \(error)")
+                NSLog("%@", "FinderPathBar: listing windows failed: \(error)")
             }
             self.layout(refreshTabGroups: true)
             if self.pollAgain {
@@ -1704,17 +1721,22 @@ final class Controller: NSObject {
     private func layout(refreshTabGroups: Bool = false) {
         let entries = finderPID == nil ? [] : onScreenWindows()
         let finderEntries = entries.enumerated().filter { $0.element.pid == finderPID && $0.element.layer == 0 }
-        let visibleIDs = Set(finderEntries.lazy.filter { $0.element.alpha > 0.02 }.map { $0.element.id })
-        if refreshTabGroups || visibleIDs != visibleFinderIDs {
+        let visibleEntries = finderEntries.filter { $0.element.alpha > 0.02 }
+        let visibleIDs = Set(visibleEntries.map { $0.element.id })
+        let framesChanged = visibleEntries.contains { recentFinderBounds[$0.element.id] != $0.element.bounds }
+        if refreshTabGroups || framesChanged || visibleIDs != visibleFinderIDs {
             visibleFinderIDs = visibleIDs
-            tabGroups = FinderTabBar.groups(for: Array(windows.values), visibleIDs: visibleIDs, preserving: tabGroups)
+            recentFinderBounds = recentFinderBounds.filter { windows[$0.key] != nil }
+            for (_, entry) in visibleEntries { recentFinderBounds[entry.id] = entry.bounds }
+            tabGroups = FinderTabBar.groups(for: Array(windows.values), visibleIDs: visibleIDs, preserving: tabGroups,
+                                           recentBounds: recentFinderBounds)
         }
 
         var shown = Set<Int>()
         var present = Set<Int>()
         var representedGroups = Set<Int>()
         var unrecognizedForegroundFrames: [CGRect] = []
-        var positions: [(index: Int, window: FinderWindow, position: BarPosition)] = []
+        var positions: [(index: Int, window: FinderWindow, position: CGRect)] = []
         for (index, entry) in finderEntries {
             present.insert(entry.id)
             if windows[entry.id] == nil {
@@ -1738,7 +1760,7 @@ final class Controller: NSObject {
             if let group, !representedGroups.insert(group).inserted { continue }
             guard let position = barPosition(for: window, bounds: entry.bounds, hasSeveralTabs: group != nil,
                                              canPlaceOutside: { rect in
-                !positions.contains { $0.position.rect.intersects(rect) } && canPlaceOutside(rect, in: entries)
+                !positions.contains { $0.position.intersects(rect) } && canPlaceOutside(rect, in: entries)
             }) else { continue }
             shown.insert(entry.id)
             positions.append((index, window, position))
@@ -1756,9 +1778,11 @@ final class Controller: NSObject {
         for (index, window, position) in positions {
             let entry = entries[index]
             let bar = bar(for: entry.id)
+            let frame = appKitFrame(position)
+            if !bar.isVisible || bar.frame != frame || bar.path != window.path {
+                debug("layout bar \(entry.id) at y=\(position.minY - entry.bounds.minY) relative to window top")
+            }
             bar.update(path: window.path)
-            bar.bottomRadii = position.bottomRadii
-            let frame = appKitFrame(position.rect)
             if bar.frame != frame {
                 bar.setFrame(frame, display: true)
                 lastMove = Date()
@@ -1771,7 +1795,7 @@ final class Controller: NSObject {
             // A click raises Finder above windows on the same level. Keep the bar one level up until
             // another window covers its spot, then keep it ordered relative to its own window.
             let covered = entries[..<index].contains {
-                $0.layer == 0 && $0.pid != ownPID && $0.alpha > 0 && $0.bounds.intersects(position.rect)
+                $0.layer == 0 && $0.pid != ownPID && $0.alpha > 0 && $0.bounds.intersects(position)
             }
             let level = covered ? NSWindow.Level.normal : Self.raisedLevel
             let levelChanged = bar.level != level
@@ -1804,11 +1828,6 @@ final class Controller: NSObject {
         window.toolbarVisible && window.sidebarWidth > 0 ? window.sidebarWidth + Prefs.metric("sidebarGap") : 0
     }
 
-    private struct BarPosition {
-        let rect: CGRect
-        var bottomRadii = NSSize.zero
-    }
-
     private func canPlaceOutside(_ rect: CGRect, in entries: [ScreenWindow]) -> Bool {
         let frame = appKitFrame(rect)
         return NSScreen.screens.contains { $0.visibleFrame.contains(frame) } && !entries.contains {
@@ -1818,37 +1837,34 @@ final class Controller: NSObject {
 
     /// Where the bar goes, in window server coordinates (origin at the top left of the main screen).
     private func barPosition(for window: FinderWindow, bounds: CGRect, hasSeveralTabs: Bool,
-                             canPlaceOutside: (CGRect) -> Bool) -> BarPosition? {
+                             canPlaceOutside: (CGRect) -> Bool) -> CGRect? {
         let left = contentInset(for: window)
         let width = bounds.width - left
         guard width >= 160, bounds.height >= 160 else { return nil }
 
         func rect(at y: CGFloat, height: CGFloat) -> CGRect {
-            CGRect(x: bounds.minX + left, y: y, width: width, height: height)
+            CGRect(x: bounds.minX + left, y: y, width: width, height: height).insetBy(dx: 5, dy: 2)
         }
 
         let offset = Prefs.offset
         let height = Prefs.metric("barHeight")
         if Prefs.placement == .top {
+            let toolbarBottom = bounds.minY + Prefs.metric(window.toolbarVisible ? "toolbarHeight" : "titlebarHeight")
             if !hasSeveralTabs {
-                let top = bounds.minY + Prefs.metric(window.toolbarVisible ? "toolbarHeight" : "titlebarHeight")
-                return BarPosition(rect: rect(at: top + offset, height: height))
+                return rect(at: toolbarBottom + offset, height: height)
             }
 
-            // Offsets can move an external bar away from the window, up to the display's usable edge.
+            // Use an unobstructed slot above the window first so no file content is covered.
             let above = rect(at: bounds.minY - height + min(0, offset), height: height)
-            if canPlaceOutside(above) { return BarPosition(rect: above) }
-            if !window.pathBarVisible {
-                let below = rect(at: bounds.maxY + max(0, offset), height: height)
-                if canPlaceOutside(below) { return BarPosition(rect: below) }
-            }
+            if canPlaceOutside(above) { return above }
+            // At the display edge, keep the bar below Finder's native tabs and their add button.
+            let tabsBottom = toolbarBottom + Prefs.metric("tabBarHeight")
+            return rect(at: tabsBottom + max(0, offset), height: height)
         }
 
         let bottomHeight = Prefs.metric("pathBarHeight")
         let statusHeight = window.statusBarVisible ? Prefs.metric("statusBarHeight") : 0
-        let radius = window.statusBarVisible ? 0 : Prefs.metric("windowCornerRadius")
-        return BarPosition(rect: rect(at: bounds.maxY - statusHeight - bottomHeight + offset, height: bottomHeight),
-                           bottomRadii: NSSize(width: left == 0 ? radius : 0, height: radius))
+        return rect(at: bounds.maxY - statusHeight - bottomHeight + offset, height: bottomHeight)
     }
 
     /// AppKit counts from the bottom of the main screen.

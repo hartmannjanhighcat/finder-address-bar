@@ -25,6 +25,8 @@ Napíšete nebo vložíte cestu, stisknete Enter a okno na ni přejde.
 
 Toto je fork aplikace [Finder Address Bar od Thominho](https://github.com/Thominho/finder-address-bar). Pro sestavení na vlastním Macu nainstalujte Xcode nebo Command Line Tools (`xcode-select --install`). Před spuštěním forku ukončete původní aplikaci, aby se adresní řádky nezobrazovaly dvakrát.
 
+Pro Liquid Glass na podporovaných verzích macOS použijte SDK macOS 26 nebo novější. Ostatní sestavení používají zaoblený materiál AppKit.
+
 ```bash
 git clone https://github.com/hartmannjanhighcat/finder-address-bar.git
 cd finder-address-bar
@@ -144,11 +146,11 @@ defaults write io.github.hartmannjanhighcat.finder-address-bar toolbarHeight -fl
 | --- | --- | --- |
 | `toolbarHeight` | 52 | Výška panelu nástrojů Finderu |
 | `titlebarHeight` | 28 | Výška záhlaví okna, když je panel nástrojů skrytý |
-| `barHeight` | 28 | Výška adresního řádku |
+| `tabBarHeight` | 36 v macOS 26 a novějším, jinak 28 | Výška vyhrazená pro panely Finderu, je-li adresní řádek pod nimi |
+| `barHeight` | 28 | Výška vyhrazená pro adresní řádek včetně svislých okrajů |
 | `sidebarGap` | 8 | Mezera mezi bočním panelem a oblastí se soubory |
 | `pathBarHeight` | 30 | Výška řádku cesty Finderu (umístění dole) |
 | `statusBarHeight` | 28 | Výška stavového řádku Finderu (umístění dole) |
-| `windowCornerRadius` | 26 | Zaoblení rohu okna (umístění dole) |
 | `terminal` | `com.apple.Terminal` | Bundle ID terminálu pro `cmd` a *Otevřít v terminálu*, např. `com.googlecode.iterm2` |
 
 Když se něco chová divně, příkaz `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` zapne výpis toho, co aplikace dělá (viz aplikace Konzole).
@@ -169,7 +171,7 @@ Když se něco chová divně, příkaz `defaults write io.github.hartmannjanhigh
 <br>
 
 - Je to překryv, takže se při tažení nebo změně velikosti okna o zlomek vteřiny opožďuje.
-- Když má okno víc panelů, zůstanou dostupné lišta panelů Finderu i tlačítko **+**. Při volbě **Pod panelem nástrojů** se adresní řádek umístí do volného místa těsně nad oknem. Pokud tam není místo, použije viditelný řádek cesty Finderu nebo volné místo pod oknem. Když není k dispozici ani jedna možnost, překryje spodní část okna.
+- Při volbě **Pod panelem nástrojů** zůstává řádek nahoře i u okna s více panely. Využije volné místo nad oknem nebo se u okraje obrazovky zobrazí hned pod panely Finderu. Panely i tlačítko **+** zůstanou dostupné. Řádek uvnitř okna může překrýt záhlaví sloupců nebo první položku.
 - V okně s jedním panelem adresní řádek ve vyhrazeném místě překrývá tlačítko **+**. Další panel otevřete klávesami ⌘T.
 - *Otevřít v novém okně* neumí místo okna otevřít panel: Finder k tomu bez oprávnění Zpřístupnění nenabízí žádnou cestu.
 - Zkoušeno na macOS 26 s výchozím panelem nástrojů Finderu. Jiné verze a styly panelu můžou potřebovat doladění popsané výše.

@@ -2,6 +2,18 @@
 
 English first, then Czech. / Nejdřív anglicky, pak česky.
 
+## v1.4.6
+
+- Top placement stays at the top for tabbed Finder windows. If the bar cannot fit above the window, it sits below the native tabs.
+- The address bar uses a rounded macOS material that adapts to the system appearance. On macOS 26 and later it uses regular Liquid Glass.
+- Fixed a Finder window query that could prevent the bar from appearing.
+
+Česky:
+
+- Horní umístění zůstává nahoře i v oknech Finderu s více panely. Pokud nad oknem není místo, řádek se zobrazí pod panely Finderu.
+- Adresní řádek má zaoblený materiál, který se přizpůsobuje vzhledu macOS. V macOS 26 a novějších používá Liquid Glass.
+- Opravena chyba při načítání oken Finderu, která mohla zabránit zobrazení adresního řádku.
+
 ## v1.4.5
 
 - The bar follows the selected Finder tab when you open or switch tabs. In a tabbed window it uses space above the window when available and otherwise moves to the bottom.

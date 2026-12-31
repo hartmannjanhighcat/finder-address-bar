@@ -25,6 +25,8 @@ Type or paste a path, press Enter, and the window goes there.
 
 This is a fork of [Thominho's Finder Address Bar](https://github.com/Thominho/finder-address-bar). To build it locally, install Xcode or the Command Line Tools (`xcode-select --install`). Quit any running copy of the upstream app before opening the fork so only one app draws the bars.
 
+Build with the macOS 26 SDK or newer to get Liquid Glass on supported versions of macOS. Other builds use the rounded AppKit material.
+
 ```bash
 git clone https://github.com/hartmannjanhighcat/finder-address-bar.git
 cd finder-address-bar
@@ -144,11 +146,11 @@ defaults write io.github.hartmannjanhighcat.finder-address-bar toolbarHeight -fl
 | --- | --- | --- |
 | `toolbarHeight` | 52 | Height of the Finder toolbar |
 | `titlebarHeight` | 28 | Height of the title bar when the toolbar is hidden |
-| `barHeight` | 28 | Height of the address bar |
+| `tabBarHeight` | 36 on macOS 26+, 28 on earlier versions | Height reserved for Finder's tabs when the address bar sits below them |
+| `barHeight` | 28 | Height reserved for the address bar, including its vertical margins |
 | `sidebarGap` | 8 | Gap between the sidebar and the file area |
 | `pathBarHeight` | 30 | Height of Finder's path bar (bottom placement) |
 | `statusBarHeight` | 28 | Height of Finder's status bar (bottom placement) |
-| `windowCornerRadius` | 26 | Corner radius of the window (bottom placement) |
 | `terminal` | `com.apple.Terminal` | Bundle ID of the terminal for `cmd` and *Open in Terminal*, e.g. `com.googlecode.iterm2` |
 
 If something misbehaves, `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` makes the app log what it does (see Console.app).
@@ -169,7 +171,7 @@ If something misbehaves, `defaults write io.github.hartmannjanhighcat.finder-add
 <br>
 
 - It is an overlay, so it trails a fraction of a second behind while you drag or resize a window.
-- With multiple tabs, Finder's tab strip and **+** button stay available. With **Below the Toolbar** selected, the address bar uses clear space just above the window when available. It then tries Finder's visible path bar or clear space below the window. If none of those positions fits, it overlays the bottom of the window.
+- With multiple tabs, **Below the Toolbar** keeps the address bar in the upper area. It uses clear space above the window when available and sits just under Finder's tabs at the display edge. The native tabs and **+** button stay accessible. The in-window position can cover the first row or the column headings.
 - In a single-tab window using the reserved row, the address bar covers the **+** button. Press ⌘T to open the next tab.
 - *Open in New Window* cannot open a tab instead: Finder offers no way to do that without the Accessibility permission.
 - Tested on macOS 26 with the default Finder toolbar. Other versions and toolbar styles may need the tuning above.
