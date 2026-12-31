@@ -5,7 +5,7 @@ import ServiceManagement
 // MARK: - Settings
 
 enum Placement: String {
-    case top     // below the toolbar, over Finder's tab bar row
+    case top     // under the toolbar, or just outside a tabbed Finder window
     case bottom  // at the bottom, over Finder's path bar
 }
 
@@ -23,7 +23,6 @@ enum Prefs {
             "windowCornerRadius": 26.0,
             "sidebarGap": 8.0,
             "offset": 0.0,
-            "autoUpdate": true,
         ])
     }
 
@@ -35,11 +34,6 @@ enum Prefs {
     static var offset: CGFloat {
         get { CGFloat(defaults.double(forKey: "offset")) }
         set { defaults.set(Double(newValue), forKey: "offset") }
-    }
-
-    static var autoUpdate: Bool {
-        get { defaults.bool(forKey: "autoUpdate") }
-        set { defaults.set(newValue, forKey: "autoUpdate") }
     }
 
     static func metric(_ key: String) -> CGFloat { CGFloat(defaults.double(forKey: key)) }
@@ -64,13 +58,14 @@ struct FinderWindow {
     let sidebarWidth: CGFloat
     let toolbarVisible: Bool
     let statusBarVisible: Bool
+    let pathBarVisible: Bool
     let collapsed: Bool
     let bounds: CGRect
-    var hasSeveralTabs = false
 }
 
 enum FinderError: Error {
     case notAuthorized
+    case windowsChanged
     case failed(Int, String)
 }
 
@@ -78,6 +73,7 @@ final class FinderBridge: @unchecked Sendable {
     private let queue = DispatchQueue(label: "FinderBridge", qos: .userInitiated)
     private var listScript: NSAppleScript?
     private var frontScript: NSAppleScript?
+    private static let windowsChangedError = -27001
 
     // One Apple Event per property for all windows at once: about 50 ms instead of over half a second
     // when every window is asked separately.
@@ -90,14 +86,19 @@ final class FinderBridge: @unchecked Sendable {
         	set cs to collapsed of every Finder window
         	set tvs to toolbar visible of every Finder window
         	set sbs to statusbar visible of every Finder window
+            set pbs to pathbar visible of every Finder window
         	set sws to sidebar width of every Finder window
+            set currentIDs to id of every Finder window
         end tell
         set n to count of ids
-        if (count of urls) is not n or (count of bs) is not n or (count of sws) is not n then error "windows changed"
+        if currentIDs is not equal to ids then error number \(windowsChangedError)
+        repeat with valuesByWindow in {urls, bs, cs, tvs, sbs, pbs, sws}
+            if (count of (contents of valuesByWindow)) is not n then error number \(windowsChangedError)
+        end repeat
         set out to ""
         repeat with i from 1 to n
         	set b to item i of bs
-        	set out to out & (item i of ids) & tab & (item i of sws) & tab & (item i of tvs) & tab & (item i of sbs) & tab & (item i of cs) & tab & (item 1 of b) & tab & (item 2 of b) & tab & (item 3 of b) & tab & (item 4 of b) & tab & (item i of urls) & linefeed
+            set out to out & (item i of ids) & tab & (item i of sws) & tab & (item i of tvs) & tab & (item i of sbs) & tab & (item i of pbs) & tab & (item i of cs) & tab & (item 1 of b) & tab & (item 2 of b) & tab & (item 3 of b) & tab & (item 4 of b) & tab & (item i of urls) & linefeed
         end repeat
         return out
         """
@@ -106,8 +107,8 @@ final class FinderBridge: @unchecked Sendable {
     private static let frontSource = """
         tell application "Finder"
         	if (count of Finder windows) is 0 then return ""
-        	set w to Finder window 1
-        	return (id of w as text) & tab & (URL of target of w)
+            set windowID to id of Finder window 1
+            return (windowID as text) & tab & (URL of target of Finder window id windowID)
         end tell
         """
 
@@ -226,6 +227,7 @@ final class FinderBridge: @unchecked Sendable {
         let output = script.executeAndReturnError(&error)
         if let error {
             let code = error[NSAppleScript.errorNumber] as? Int ?? 0
+            if code == windowsChangedError { return .failure(.windowsChanged) }
             let message = error[NSAppleScript.errorMessage] as? String ?? ""
             return .failure(code == -1743 ? .notAuthorized : .failed(code, message))
         }
@@ -234,14 +236,14 @@ final class FinderBridge: @unchecked Sendable {
 
     private static func parse(_ output: String) -> [FinderWindow] {
         output.split(separator: "\n").compactMap { line in
-            let f = line.split(separator: "\t", maxSplits: 9, omittingEmptySubsequences: false).map(String.init)
-            guard f.count == 10, let id = Int(f[0]),
-                  let left = Double(f[5]), let top = Double(f[6]), let right = Double(f[7]), let bottom = Double(f[8])
+            let f = line.split(separator: "\t", maxSplits: 10, omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 11, let id = Int(f[0]),
+                  let left = Double(f[6]), let top = Double(f[7]), let right = Double(f[8]), let bottom = Double(f[9])
             else { return nil }
             let toolbarVisible = f[2] == "true"
             return FinderWindow(
-                id: id, path: path(fromURL: f[9]), sidebarWidth: toolbarVisible ? CGFloat(Double(f[1]) ?? 0) : 0,
-                toolbarVisible: toolbarVisible, statusBarVisible: f[3] == "true", collapsed: f[4] == "true",
+                id: id, path: path(fromURL: f[10]), sidebarWidth: toolbarVisible ? CGFloat(Double(f[1]) ?? 0) : 0,
+                toolbarVisible: toolbarVisible, statusBarVisible: f[3] == "true", pathBarVisible: f[4] == "true", collapsed: f[5] == "true",
                 bounds: CGRect(x: left, y: top, width: right - left, height: bottom - top))
         }
     }
@@ -251,12 +253,29 @@ final class FinderBridge: @unchecked Sendable {
     }
 }
 
-/// Finder's own setting for showing the tab bar in windows with a single tab. With it on, Finder keeps
-/// an empty row under the toolbar, which is exactly where the bar goes.
 enum FinderTabBar {
     private static let key = "NSWindowTabbingShoudShowTabBarKey-com.apple.finder.TBrowserWindow" as CFString  // AppKit's spelling
     private static let finder = "com.apple.finder" as CFString
 
+    /// Finder scripts expose every tab as a window. Only the selected tab normally has an on-screen
+    /// window with that frame. Keep known groups through the brief overlap while switching tabs.
+    static func groups(for windows: [FinderWindow], visibleIDs: Set<Int>, preserving previous: [Set<Int>]) -> [Set<Int>] {
+        var groups: [Set<Int>] = []
+        var classified = Set<Int>()
+        for window in windows where !classified.contains(window.id) {
+            let ids = Set(windows.lazy.filter { $0.bounds == window.bounds }.map(\.id))
+            classified.formUnion(ids)
+            guard ids.count > 1 else { continue }
+            if ids.intersection(visibleIDs).count == 1 {
+                groups.append(ids)
+            } else {
+                groups += previous.map { $0.intersection(ids) }.filter { $0.count > 1 }
+            }
+        }
+        return groups
+    }
+
+    /// When enabled, Finder reserves a row under the toolbar even in windows with a single tab.
     static var isShown: Bool {
         CFPreferencesAppSynchronize(finder)
         return CFPreferencesCopyAppValue(key, finder) as? Bool ?? false
@@ -470,7 +489,7 @@ enum FolderApps {
         }
     }
 
-    /// `defaults write local.finderpathbar terminal com.googlecode.iterm2` picks another terminal.
+    /// `defaults write io.github.hartmannjanhighcat.finder-address-bar terminal com.googlecode.iterm2` picks another terminal.
     private static func bundleIDs(for action: FolderAction) -> [String] {
         switch action {
         case .terminal: [UserDefaults.standard.string(forKey: "terminal") ?? "", "com.apple.Terminal"]
@@ -556,14 +575,15 @@ final class BarBackgroundView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = outline(bounds)
-        NSColor.controlBackgroundColor.setFill()
-        shape.fill()
-        NSColor.labelColor.withAlphaComponent(0.07).setFill()
+        NSColor.windowBackgroundColor.setFill()
         shape.fill()
 
         let border = outline(bounds.insetBy(dx: highlight == nil ? 0.5 : 1, dy: highlight == nil ? 0.5 : 1))
         border.lineWidth = highlight == nil ? 1 : 2
-        (highlight ?? NSColor.separatorColor).setStroke()
+        let separator = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            ? NSColor.separatorColor
+            : NSColor.separatorColor.withAlphaComponent(0.32)
+        (highlight ?? separator).setStroke()
         border.stroke()
     }
 
@@ -636,48 +656,79 @@ final class CrumbButton: NSView {
     var onDrop: (([URL], Bool) -> Void)?
 
     private let label: NSTextField
+    private let symbol = NSImageView()
     private let padding: CGFloat
     private var hovering = false { didSet { needsDisplay = true } }
     private var dropping = false { didSet { needsDisplay = true } }
 
-    init(title: String, padding: CGFloat = 5, color: NSColor = .labelColor) {
+    init(title: String, current: Bool = false, symbolName: String? = nil, accessibilityLabel: String? = nil) {
         label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 13)
-        label.textColor = color
-        label.lineBreakMode = .byTruncatingTail
-        self.padding = padding
+        label.font = .systemFont(ofSize: 13, weight: current ? .semibold : .regular)
+        label.textColor = .labelColor
+        label.lineBreakMode = current ? .byTruncatingMiddle : .byTruncatingTail
+        label.usesSingleLineMode = true
+        if let symbolName {
+            symbol.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        }
+        padding = symbol.image == nil ? 6 : 4
         super.init(frame: .zero)
         addSubview(label)
+        label.isHidden = symbol.image != nil
+        label.setAccessibilityElement(false)
+        if symbol.image != nil {
+            symbol.contentTintColor = .secondaryLabelColor
+            symbol.imageScaling = .scaleNone
+            symbol.setAccessibilityElement(false)
+            addSubview(symbol)
+        }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(accessibilityLabel ?? title)
+        toolTip = accessibilityLabel ?? title
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var fittingSize: NSSize {
+        if let image = symbol.image {
+            return NSSize(width: ceil(image.size.width) + 2 * padding, height: 22)
+        }
         let size = label.fittingSize
-        return NSSize(width: min(size.width, 220) + 2 * padding, height: size.height + 4)
+        return NSSize(width: min(ceil(size.width), 220) + 2 * padding, height: 22)
     }
 
     override func layout() {
         super.layout()
-        label.frame = NSRect(x: padding, y: 2, width: max(bounds.width - 2 * padding, 0), height: max(bounds.height - 4, 0))
+        let labelHeight = min(label.fittingSize.height, bounds.height)
+        label.frame = NSRect(
+            x: padding, y: ((bounds.height - labelHeight) / 2).rounded(),
+            width: max(bounds.width - 2 * padding, 0), height: labelHeight)
+        symbol.frame = bounds
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard hovering || dropping else { return }
-        (dropping ? NSColor.controlAccentColor.withAlphaComponent(0.3) : NSColor.labelColor.withAlphaComponent(0.1)).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        (dropping ? NSColor.controlAccentColor.withAlphaComponent(0.24) : NSColor.labelColor.withAlphaComponent(0.08)).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let action = onPress ?? onClick else { return false }
+        action()
+        return true
+    }
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
@@ -787,9 +838,10 @@ final class BreadcrumbView: NSView {
     private var buttons: [CrumbButton] = []
     /// The › after every folder, the current one included.
     private var separators: [CrumbButton] = []
-    private let ellipsis = CrumbButton(title: "…")
+    private let ellipsis = CrumbButton(
+        title: "…", symbolName: "ellipsis",
+        accessibilityLabel: L10n.text("Show parent folders", "Zobrazit nadřazené složky"))
     private var firstShown = 0
-    private let gap: CGFloat = 1
 
     var path = "" {
         didSet { if path != oldValue { rebuild() } }
@@ -825,8 +877,8 @@ final class BreadcrumbView: NSView {
         buttons.forEach { $0.removeFromSuperview() }
         separators.forEach { $0.removeFromSuperview() }
         segments = Self.segments(of: path)
-        buttons = segments.map { segment in
-            let button = CrumbButton(title: segment.title)
+        buttons = segments.enumerated().map { index, segment in
+            let button = CrumbButton(title: segment.title, current: index == segments.count - 1)
             button.onClick = { [weak self] in self?.onNavigate?(segment.path) }
             button.onOpenInNewWindow = { [weak self] in self?.onAction?(.newWindow, segment.path) }
             button.contextMenu = { [weak self] in self?.folderMenu?(segment.path) }
@@ -838,7 +890,9 @@ final class BreadcrumbView: NSView {
         separators = segments.indices.map { index in
             let folder = segments[index].path
             let next = index + 1 < segments.count ? segments[index + 1].path : nil
-            let separator = CrumbButton(title: "›", padding: 3, color: .tertiaryLabelColor)
+            let separator = CrumbButton(
+                title: "›", symbolName: "chevron.right",
+                accessibilityLabel: L10n.text("Subfolders of", "Podsložky složky") + " " + segments[index].title)
             separator.onPress = { [weak self, weak separator] in
                 guard let self, let separator else { return }
                 let menu = FolderMenus.list(PathResolver.subfolders(of: folder), current: next) { [weak self] in
@@ -865,34 +919,44 @@ final class BreadcrumbView: NSView {
 
     override func layout() {
         super.layout()
-        let widths = buttons.map(\.fittingSize.width)
-        let separatorWidth = separators.first?.fittingSize.width ?? 0
-        func width(from first: Int) -> CGFloat {
-            let shown = widths[first...].reduce(0) { $0 + $1 + gap } + CGFloat(widths.count - first) * (separatorWidth + gap)
-            return shown + (first > 0 ? ellipsis.fittingSize.width + separatorWidth + 2 * gap : 0)
-        }
-        // leading folders give way when the window is too narrow
-        var first = 0
-        while first < buttons.count - 1, width(from: first) > bounds.width { first += 1 }
-        firstShown = first
-
         ellipsis.isHidden = true
         buttons.forEach { $0.isHidden = true }
         separators.forEach { $0.isHidden = true }
+        guard let last = buttons.indices.last else { return }
+
+        let widths = buttons.map(\.fittingSize.width)
+        let separatorWidth = separators[last].fittingSize.width
+        let ellipsisWidth = ellipsis.fittingSize.width
+        let currentMinimum = min(widths[last], 52)
+        var requiredWidth = widths.reduce(0, +) + CGFloat(buttons.count) * separatorWidth
+        var first = 0
+        while first < last, requiredWidth > bounds.width {
+            if first == 0 { requiredWidth += ellipsisWidth }
+            requiredWidth -= widths[first] + separatorWidth
+            first += 1
+        }
+        firstShown = first
+
         var x: CGFloat = 0
-        func place(_ view: NSView) {
-            let size = view.fittingSize
-            view.frame = NSRect(x: x, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+        func place(_ view: NSView, width: CGFloat) {
+            guard width > 0 else { return }
+            let height = min(view.fittingSize.height, bounds.height)
+            view.frame = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: width, height: height)
             view.isHidden = false
-            x += size.width + gap
+            x += width
         }
-        if first > 0 {
-            place(ellipsis)
-            place(separators[first - 1])
+        if first > 0, bounds.width >= ellipsisWidth + currentMinimum {
+            place(ellipsis, width: ellipsisWidth)
         }
-        for index in buttons.indices where index >= first {
-            place(buttons[index])
-            place(separators[index])
+        for index in first..<last {
+            place(buttons[index], width: widths[index])
+            place(separators[index], width: separatorWidth)
+        }
+        let remaining = bounds.width - x
+        let showSubfolders = remaining >= currentMinimum + separatorWidth
+        place(buttons[last], width: min(widths[last], remaining - (showSubfolders ? separatorWidth : 0)))
+        if showSubfolders {
+            place(separators[last], width: separatorWidth)
         }
     }
 
@@ -1096,6 +1160,7 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         field.lineBreakMode = .byTruncatingMiddle
         field.usesSingleLineMode = true
         field.placeholderString = L10n.text("Type a path…", "Zadejte cestu…")
+        field.setAccessibilityLabel(L10n.text("Folder path", "Cesta ke složce"))
         // otherwise AppKit focuses the field as soon as the panel shows and the path stops updating
         field.refusesFirstResponder = true
         field.delegate = self
@@ -1128,11 +1193,11 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             icon.centerYAnchor.constraint(equalTo: background.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
-            field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+            field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
             field.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -10),
             field.centerYAnchor.constraint(equalTo: background.centerYAnchor),
-            crumbs.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 1),
-            crumbs.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -6),
+            crumbs.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 2),
+            crumbs.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
             crumbs.topAnchor.constraint(equalTo: background.topAnchor),
             crumbs.bottomAnchor.constraint(equalTo: background.bottomAnchor),
         ])
@@ -1325,9 +1390,8 @@ final class Shortcuts {
         Shortcuts.current = self
     }
 
-    /// ⌘W, taken over only while an ordinary Finder window with a bar is in front, so that the bar can go before
-    /// Finder starts animating the window away. With Quick Look, a dialog or an Info window in front,
-    /// ⌘W stays Finder's own.
+    /// ⌘W, taken over only for a front single-tab Finder window with a bar, so it leaves before Finder's animation.
+    /// Finder handles ⌘W in tab groups, Quick Look, dialogs and Info windows.
     var closeEnabled = false {
         didSet {
             guard closeEnabled != oldValue else { return }
@@ -1368,7 +1432,8 @@ final class Controller: NSObject {
     private let bridge = FinderBridge()
     private let shortcuts = Shortcuts()
     private var windows: [Int: FinderWindow] = [:]
-    private var frontWindowID: Int?
+    private var visibleFinderIDs = Set<Int>()
+    private var tabGroups: [Set<Int>] = []
     private var bars: [Int: BarPanel] = [:]
     private var finderPID: pid_t?
     private var polling = false
@@ -1419,7 +1484,7 @@ final class Controller: NSObject {
 
     func refresh() { kick() }
 
-    /// `defaults write local.finderpathbar debug -bool true` logs what the tracking does.
+    /// `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` logs what the tracking does.
     private func debug(_ message: @autoclosure () -> String) {
         if UserDefaults.standard.bool(forKey: "debug") { NSLog("FinderPathBar: \(message())") }
     }
@@ -1451,23 +1516,31 @@ final class Controller: NSObject {
         if (10...58).contains(x), (8...40).contains(y) { hideBeforeClosing(window.id) }
     }
 
-    /// ⌘W: the bar goes first, then Finder closes the window (or the tab) as it would have.
+    /// ⌘W: the bar goes first, then Finder closes the single-tab window as it would have.
     private func closeFrontWindow() {
-        guard let front = onScreenWindows().first(where: { $0.pid == finderPID && $0.layer == 0 }),
-              windows[front.id] != nil
-        else { return }
+        guard let front = frontFinderWindow(), windows[front.id] != nil else { return }
         hideBeforeClosing(front.id)
         bridge.close(windowID: front.id) { [weak self] _ in self?.kick() }
     }
 
     /// ⌘L / ⌃L: start typing in the bar of the front Finder window.
     private func focusFrontBar() {
-        let front = onScreenWindows().first { $0.pid == finderPID && $0.layer == 0 && bars[$0.id] != nil }
-        guard let front, let bar = bars[front.id], bar.isVisible else {
+        guard let front = frontFinderWindow() else {
             NSSound.beep()
             return
         }
-        bar.beginEditing()
+        if let bar = bars[front.id], bar.isVisible {
+            bar.beginEditing()
+        } else if windows[front.id] == nil {
+            // ⌘L can follow ⌘T before Finder has returned the new tab's properties.
+            if unknownSeen.insert(front.id).inserted { poll() }
+            after(0.15) { [weak self] in
+                guard let self, self.finderIsFrontmost, self.frontFinderWindow()?.id == front.id else { return }
+                if let bar = self.bars[front.id], bar.isVisible { bar.beginEditing() } else { NSSound.beep() }
+            }
+        } else {
+            NSSound.beep()
+        }
     }
 
     private var finderIsFrontmost: Bool {
@@ -1520,12 +1593,17 @@ final class Controller: NSObject {
         bridge.frontWindow { [weak self] result in
             guard let self else { return }
             self.frontQueryRunning = false
-            if case .success(let front?) = result, var window = self.windows[front.id], window.path != front.path,
-               self.navigationNumber[front.id, default: 0] < asked {
-                self.debug("front \(front.id): '\(window.path)' -> '\(front.path)'")
-                window.path = front.path
-                self.windows[front.id] = window
-                self.bars[front.id]?.update(path: front.path)
+            if case .success(let front?) = result {
+                if var window = self.windows[front.id] {
+                    if window.path != front.path, self.navigationNumber[front.id, default: 0] < asked {
+                        self.debug("front \(front.id): '\(window.path)' -> '\(front.path)'")
+                        window.path = front.path
+                        self.windows[front.id] = window
+                        self.bars[front.id]?.update(path: front.path)
+                    }
+                } else if self.frontFinderWindow()?.id == front.id, self.unknownSeen.insert(front.id).inserted {
+                    self.poll()
+                }
             }
             if self.frontQueryPending {
                 self.frontQueryPending = false
@@ -1540,7 +1618,8 @@ final class Controller: NSObject {
             return
         }
         polling = true
-        lastPoll = Date()
+        let started = Date()
+        lastPoll = started
         finderPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier
         let asked = nextRequestNumber()
         bridge.listWindows { [weak self] result in
@@ -1554,10 +1633,15 @@ final class Controller: NSObject {
                 if !self.notAuthorized { NSLog("FinderPathBar: not allowed to control Finder") }
                 self.notAuthorized = true
                 self.windows = [:]
+            case .failure(.windowsChanged):
+                after(0.1) { [weak self] in
+                    guard let self, self.lastPoll == started else { return }
+                    self.poll()
+                }
             case .failure(let error):
                 NSLog("FinderPathBar: listing windows failed: \(error)")
             }
-            self.layout()
+            self.layout(refreshTabGroups: true)
             if self.pollAgain {
                 self.pollAgain = false
                 self.poll()
@@ -1571,16 +1655,11 @@ final class Controller: NSObject {
     }
 
     private func apply(_ list: [FinderWindow], asked: Int) {
-        let onScreen = Set(onScreenWindows().map(\.id))
         var updated: [Int: FinderWindow] = [:]
         for var window in list where !window.collapsed {
             // asked before the bar's own navigation reached Finder: keep the folder the bar went to
             if navigationNumber[window.id, default: 0] > asked, let known = windows[window.id] {
                 window.path = known.path
-            }
-            // background tabs are separate windows with the same frame that are not on screen
-            window.hasSeveralTabs = list.contains {
-                $0.id != window.id && !$0.collapsed && $0.bounds == window.bounds && !onScreen.contains($0.id)
             }
             updated[window.id] = window
             if let old = windows[window.id], old.path != window.path { debug("path \(window.id): '\(old.path)' -> '\(window.path)'") }
@@ -1588,7 +1667,6 @@ final class Controller: NSObject {
         for id in windows.keys where updated[id] == nil { debug("window \(id) missing from poll") }
         windows = updated
         navigationNumber = navigationNumber.filter { updated[$0.key] != nil }
-        frontWindowID = list.first?.id
     }
 
     private struct ScreenWindow {
@@ -1618,76 +1696,99 @@ final class Controller: NSObject {
         }
     }
 
-    private func layout() {
+    private func frontFinderWindow() -> ScreenWindow? {
+        guard let finderPID else { return nil }
+        return onScreenWindows().first { $0.pid == finderPID && $0.layer == 0 && $0.alpha > 0.02 }
+    }
+
+    private func layout(refreshTabGroups: Bool = false) {
+        let entries = finderPID == nil ? [] : onScreenWindows()
+        let finderEntries = entries.enumerated().filter { $0.element.pid == finderPID && $0.element.layer == 0 }
+        let visibleIDs = Set(finderEntries.lazy.filter { $0.element.alpha > 0.02 }.map { $0.element.id })
+        if refreshTabGroups || visibleIDs != visibleFinderIDs {
+            visibleFinderIDs = visibleIDs
+            tabGroups = FinderTabBar.groups(for: Array(windows.values), visibleIDs: visibleIDs, preserving: tabGroups)
+        }
+
         var shown = Set<Int>()
         var present = Set<Int>()
-        var top: ScreenWindow?
-        if let finderPID, !windows.isEmpty {
-            let entries = onScreenWindows()
-            top = entries.first { $0.pid == finderPID && $0.layer == 0 }
-            for (index, entry) in entries.enumerated() where entry.pid == finderPID && entry.layer == 0 {
-                present.insert(entry.id)
-                if windows[entry.id] == nil, unknownSeen.insert(entry.id).inserted {
-                    poll()  // a window just opened or came back from the Dock: no need to wait for the next round
-                }
-                // Fading from fully shown means the window is closing some other way (⌘⌥W, a script…);
-                // its bar goes rather than wait for the window to leave the list.
-                if entry.alpha >= 1 {
-                    closing.remove(entry.id)
-                } else if let previous = lastAlpha[entry.id], entry.alpha < previous {
-                    closing.insert(entry.id)
-                }
-                lastAlpha[entry.id] = entry.alpha
-                if let asked = leaving[entry.id], Date().timeIntervalSince(asked) > 1, NSEvent.pressedMouseButtons == 0 {
-                    leaving[entry.id] = nil  // still here: the press was dragged off the button
-                }
-                guard !closing.contains(entry.id), leaving[entry.id] == nil, entry.alpha > 0.02,
-                      let window = windows[entry.id], let rect = barRect(for: window, bounds: entry.bounds)
-                else { continue }
-                shown.insert(entry.id)
-                let bar = bar(for: entry.id)
-                bar.update(path: window.path)
-                bar.bottomRadii = bottomRadii(for: window)
-                let frame = appKitFrame(rect)
-                if bar.frame != frame {
-                    bar.setFrame(frame, display: true)
-                    lastMove = Date()
-                }
-                // an opening window fades in, and its bar with it
-                let alpha = CGFloat(entry.alpha)
-                if bar.alphaValue != alpha { bar.alphaValue = alpha }
-                if entry.alpha < 1 { lastMove = Date() }  // follow the fade frame by frame
-
-                // A click raises the Finder window above everything on its level, the bar included, and what is
-                // under the bar would flash through. So while no other window covers the bar's spot, the bar
-                // floats one level higher; otherwise it sits right above its own window.
-                let covered = entries[..<index].contains {
-                    $0.layer == 0 && $0.pid != ownPID && $0.alpha > 0 && $0.bounds.intersects(rect)
-                }
-                let level = covered ? NSWindow.Level.normal : Self.raisedLevel
-                let levelChanged = bar.level != level
-                if levelChanged { bar.level = level }
-                if covered {
-                    if levelChanged || !bar.isVisible || !isAttached(bar, toEntryAt: index, in: entries) {
-                        debug("reorder bar of \(entry.id), visible=\(bar.isVisible)")
-                        bar.order(.above, relativeTo: entry.id)
-                    }
-                } else if !bar.isVisible {
-                    bar.orderFront(nil)
-                }
+        var representedGroups = Set<Int>()
+        var unrecognizedForegroundFrames: [CGRect] = []
+        var positions: [(index: Int, window: FinderWindow, position: BarPosition)] = []
+        for (index, entry) in finderEntries {
+            present.insert(entry.id)
+            if windows[entry.id] == nil {
+                if unknownSeen.insert(entry.id).inserted { poll() }
+                // A new tab can be in front of the old one before Finder has returned its properties.
+                if visibleIDs.contains(entry.id) { unrecognizedForegroundFrames.append(entry.bounds) }
             }
+            // Fading from fully shown means the window is closing some other way (⌘⌥W, a script…).
+            if entry.alpha >= 1 {
+                closing.remove(entry.id)
+            } else if let previous = lastAlpha[entry.id], entry.alpha < previous {
+                closing.insert(entry.id)
+            }
+            lastAlpha[entry.id] = entry.alpha
+            if let asked = leaving[entry.id], Date().timeIntervalSince(asked) > 1, NSEvent.pressedMouseButtons == 0 {
+                leaving[entry.id] = nil  // still here: the press was dragged off the button
+            }
+            guard !closing.contains(entry.id), leaving[entry.id] == nil, visibleIDs.contains(entry.id),
+                  let window = windows[entry.id], !unrecognizedForegroundFrames.contains(entry.bounds) else { continue }
+            let group = tabGroups.firstIndex { $0.contains(entry.id) }
+            if let group, !representedGroups.insert(group).inserted { continue }
+            guard let position = barPosition(for: window, bounds: entry.bounds, hasSeveralTabs: group != nil,
+                                             canPlaceOutside: { rect in
+                !positions.contains { $0.position.rect.intersects(rect) } && canPlaceOutside(rect, in: entries)
+            }) else { continue }
+            shown.insert(entry.id)
+            positions.append((index, window, position))
         }
         lastAlpha = lastAlpha.filter { present.contains($0.key) }
         closing.formIntersection(present)
         leaving = leaving.filter { present.contains($0.key) }
         unknownSeen.formIntersection(present)
-        // ⌘W is ours only while an ordinary Finder window with its bar is the front one
-        shortcuts.closeEnabled = finderIsFrontmost && top.map { shown.contains($0.id) } == true
+        // Retire outgoing tabs before ordering their replacements in.
         for (id, bar) in bars where !shown.contains(id) {
             if bar.isVisible { debug("hide bar of \(id), known=\(windows[id] != nil)") }
             bar.orderOut(nil)
             if windows[id] == nil { bars[id] = nil }
         }
+        for (index, window, position) in positions {
+            let entry = entries[index]
+            let bar = bar(for: entry.id)
+            bar.update(path: window.path)
+            bar.bottomRadii = position.bottomRadii
+            let frame = appKitFrame(position.rect)
+            if bar.frame != frame {
+                bar.setFrame(frame, display: true)
+                lastMove = Date()
+            }
+            // an opening window fades in, and its bar with it
+            let alpha = CGFloat(entry.alpha)
+            if bar.alphaValue != alpha { bar.alphaValue = alpha }
+            if entry.alpha < 1 { lastMove = Date() }  // follow the fade frame by frame
+
+            // A click raises Finder above windows on the same level. Keep the bar one level up until
+            // another window covers its spot, then keep it ordered relative to its own window.
+            let covered = entries[..<index].contains {
+                $0.layer == 0 && $0.pid != ownPID && $0.alpha > 0 && $0.bounds.intersects(position.rect)
+            }
+            let level = covered ? NSWindow.Level.normal : Self.raisedLevel
+            let levelChanged = bar.level != level
+            if levelChanged { bar.level = level }
+            if covered {
+                if levelChanged || !bar.isVisible || !isAttached(bar, toEntryAt: index, in: entries) {
+                    debug("reorder bar of \(entry.id), visible=\(bar.isVisible)")
+                    bar.order(.above, relativeTo: entry.id)
+                }
+            } else if !bar.isVisible {
+                bar.orderFront(nil)
+            }
+        }
+        // Leave native tab closing to Finder. Intercept ⌘W only for a front single-tab window.
+        shortcuts.closeEnabled = finderIsFrontmost && finderEntries.first.map { top in
+            shown.contains(top.element.id) && !tabGroups.contains(where: { $0.contains(top.element.id) })
+        } == true
     }
 
     /// The bar belongs right above its window; only Finder's helper windows (dialogs etc.) may sit in between.
@@ -1703,35 +1804,51 @@ final class Controller: NSObject {
         window.toolbarVisible && window.sidebarWidth > 0 ? window.sidebarWidth + Prefs.metric("sidebarGap") : 0
     }
 
-    /// With several tabs Finder's tab strip takes the row under the toolbar, so the bar moves to the bottom.
-    private func placement(for window: FinderWindow) -> Placement {
-        window.hasSeveralTabs ? .bottom : Prefs.placement
+    private struct BarPosition {
+        let rect: CGRect
+        var bottomRadii = NSSize.zero
     }
 
-    /// At the bottom the bar reaches into the window's rounded corners unless the status bar is below it.
-    private func bottomRadii(for window: FinderWindow) -> NSSize {
-        guard placement(for: window) == .bottom, !window.statusBarVisible else { return .zero }
-        let radius = Prefs.metric("windowCornerRadius")
-        return NSSize(width: contentInset(for: window) == 0 ? radius : 0, height: radius)
+    private func canPlaceOutside(_ rect: CGRect, in entries: [ScreenWindow]) -> Bool {
+        let frame = appKitFrame(rect)
+        return NSScreen.screens.contains { $0.visibleFrame.contains(frame) } && !entries.contains {
+            $0.layer == 0 && $0.pid != ownPID && $0.alpha > 0.02 && $0.bounds.intersects(rect)
+        }
     }
 
     /// Where the bar goes, in window server coordinates (origin at the top left of the main screen).
-    private func barRect(for window: FinderWindow, bounds: CGRect) -> CGRect? {
-        let placement = placement(for: window)
-        let height = Prefs.metric(placement == .top ? "barHeight" : "pathBarHeight")
+    private func barPosition(for window: FinderWindow, bounds: CGRect, hasSeveralTabs: Bool,
+                             canPlaceOutside: (CGRect) -> Bool) -> BarPosition? {
         let left = contentInset(for: window)
         let width = bounds.width - left
         guard width >= 160, bounds.height >= 160 else { return nil }
 
-        var top: CGFloat
-        switch placement {
-        case .top:
-            top = bounds.minY + Prefs.metric(window.toolbarVisible ? "toolbarHeight" : "titlebarHeight")
-        case .bottom:
-            top = bounds.maxY - height
-            if window.statusBarVisible { top -= Prefs.metric("statusBarHeight") }
+        func rect(at y: CGFloat, height: CGFloat) -> CGRect {
+            CGRect(x: bounds.minX + left, y: y, width: width, height: height)
         }
-        return CGRect(x: bounds.minX + left, y: top + Prefs.offset, width: width, height: height)
+
+        let offset = Prefs.offset
+        let height = Prefs.metric("barHeight")
+        if Prefs.placement == .top {
+            if !hasSeveralTabs {
+                let top = bounds.minY + Prefs.metric(window.toolbarVisible ? "toolbarHeight" : "titlebarHeight")
+                return BarPosition(rect: rect(at: top + offset, height: height))
+            }
+
+            // Offsets can move an external bar away from the window, up to the display's usable edge.
+            let above = rect(at: bounds.minY - height + min(0, offset), height: height)
+            if canPlaceOutside(above) { return BarPosition(rect: above) }
+            if !window.pathBarVisible {
+                let below = rect(at: bounds.maxY + max(0, offset), height: height)
+                if canPlaceOutside(below) { return BarPosition(rect: below) }
+            }
+        }
+
+        let bottomHeight = Prefs.metric("pathBarHeight")
+        let statusHeight = window.statusBarVisible ? Prefs.metric("statusBarHeight") : 0
+        let radius = window.statusBarVisible ? 0 : Prefs.metric("windowCornerRadius")
+        return BarPosition(rect: rect(at: bounds.maxY - statusHeight - bottomHeight + offset, height: bottomHeight),
+                           bottomRadii: NSSize(width: left == 0 ? radius : 0, height: radius))
     }
 
     /// AppKit counts from the bottom of the main screen.
@@ -1750,12 +1867,16 @@ final class Controller: NSObject {
         // after the drag has finished, so a question about replacing does not hold up Finder's drag
         bar.onDrop = { [weak self] urls, folder, copy in after(0) { self?.transfer(urls, to: folder, copy: copy) } }
         bar.onFocusRequest = { [weak self] bar in
-            guard let self, !(self.finderIsFrontmost && self.frontWindowID == bar.finderWindowID) else { return false }
-            self.bridge.raise(windowID: bar.finderWindowID) { _ in
-                self.frontWindowID = bar.finderWindowID
+            guard let self, !(self.finderIsFrontmost && self.frontFinderWindow()?.id == bar.finderWindowID) else { return false }
+            self.bridge.raise(windowID: bar.finderWindowID) { [weak self, weak bar] ok in
+                guard let self, ok else { return }
                 self.kick()
                 // Finder activates with a delay and would take the keyboard back from the bar
-                after(0.15) { bar.beginEditing() }
+                after(0.15) { [weak self, weak bar] in
+                    guard let self, let bar, self.finderIsFrontmost, bar.isVisible,
+                          self.frontFinderWindow()?.id == bar.finderWindowID else { return }
+                    bar.beginEditing()
+                }
             }
             return true
         }
@@ -1868,206 +1989,6 @@ final class Controller: NSObject {
         guard NSApp.isActive, let finderPID else { return }
         NSRunningApplication(processIdentifier: finderPID)?.activate(options: [])
     }
-
-    var isEditing: Bool { bars.values.contains { $0.isEditing } }
-}
-
-// MARK: - Updates
-
-enum UpdateError: Error {
-    case noRelease, download, invalid, otherDeveloper, notWritable
-    case tool(String)
-}
-
-/// Keeps the app current from this project's GitHub releases: download, check, swap the bundle, relaunch.
-@MainActor
-final class Updater {
-    private static let latestRelease = URL(string: "https://github.com/Thominho/finder-address-bar/releases/latest")!
-    private static let downloadFormat = "https://github.com/Thominho/finder-address-bar/releases/download/%@/FinderPathBar.zip"
-
-    static var currentVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    }
-
-    /// After a check that could not reach GitHub: try again in 1, 5, 15 and 30 minutes, then hourly until one gets through.
-    /// Without this, a check that runs before the network is up (right after login) would wait six hours for the next one.
-    private static let retryDelays: [TimeInterval] = [60, 5 * 60, 15 * 60, 30 * 60, 60 * 60]
-
-    /// False while the user is typing in a bar; the relaunch then waits.
-    var canRestart: () -> Bool = { true }
-    private var busy = false
-    private var timer: Timer?
-    private var retry: Timer?
-    private var failedChecks = 0
-
-    func start() {
-        after(10) { [weak self] in self?.checkAutomatically() }
-        timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkAutomatically() }
-        }
-    }
-
-    private func checkAutomatically() {
-        if Prefs.autoUpdate { check(manually: false) }
-    }
-
-    /// No network yet, or GitHub not answering: worth another try soon. A broken download or a folder the app
-    /// cannot write to would fail again the same way, so those wait for the regular check.
-    static func isTransient(_ error: Error) -> Bool {
-        if error is URLError { return true }
-        switch error as? UpdateError {
-        case .noRelease, .download: return true
-        default: return false
-        }
-    }
-
-    private func scheduleRetry() {
-        let delay = Self.retryDelays[min(failedChecks, Self.retryDelays.count - 1)]
-        failedChecks += 1
-        retry?.invalidate()
-        retry = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkAutomatically() }
-        }
-        NSLog("FinderPathBar: next update check in \(Int(delay / 60)) min")
-    }
-
-    /// Only a check that went all the way through resets the retries.
-    private func checkSucceeded() {
-        failedChecks = 0
-        retry?.invalidate()
-        retry = nil
-    }
-
-    /// A manual check reports its result; an automatic one stays quiet.
-    func check(manually: Bool) {
-        guard !busy else { return }
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                let tag = try await Self.latestTag()
-                guard Self.isNewer(tag, than: Self.currentVersion) else {
-                    checkSucceeded()
-                    if manually {
-                        inform(L10n.text("You have the latest version (\(Self.currentVersion)).", "Máte nejnovější verzi (\(Self.currentVersion))."))
-                    }
-                    return
-                }
-                let app = try await Self.download(tag: tag)
-                try Self.replaceRunningApp(with: app)
-                checkSucceeded()
-                NSLog("FinderPathBar: updated to \(tag)")
-                if manually {
-                    inform(L10n.text("Updated to \(tag). The app will restart.", "Aktualizováno na \(tag). Aplikace se znovu spustí."))
-                }
-                restartWhenIdle()
-            } catch {
-                NSLog("FinderPathBar: update failed: \(error)")
-                if Prefs.autoUpdate && Self.isTransient(error) { scheduleRetry() }
-                if manually {
-                    inform(L10n.text("Could not update (\(error)).", "Aktualizace se nepovedla (\(error))."))
-                }
-            }
-        }
-    }
-
-    /// `releases/latest` redirects to `releases/tag/<tag>`.
-    private static func latestTag() async throws -> String {
-        var request = URLRequest(url: latestRelease)
-        request.httpMethod = "HEAD"
-        let (_, response) = try await URLSession.shared.data(for: request)
-        guard let url = response.url, url.path.contains("/releases/tag/") else { throw UpdateError.noRelease }
-        return url.lastPathComponent
-    }
-
-    static func isNewer(_ candidate: String, than version: String) -> Bool {
-        func numbers(_ text: String) -> [Int] {
-            text.trimmingCharacters(in: CharacterSet(charactersIn: "vV")).split(separator: ".").map { Int($0) ?? 0 }
-        }
-        let a = numbers(candidate), b = numbers(version)
-        for i in 0..<max(a.count, b.count) {
-            let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
-            if x != y { return x > y }
-        }
-        return false
-    }
-
-    private static func download(tag: String) async throws -> URL {
-        guard let url = URL(string: String(format: downloadFormat, tag)) else { throw UpdateError.download }
-        let (zip, response) = try await URLSession.shared.download(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.download }
-
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("FinderPathBar-update-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
-        try? FileManager.default.removeItem(at: zip)
-
-        // it has to be this app, in the announced version, with an intact signature of the same developer
-        let app = folder.appendingPathComponent("FinderPathBar.app")
-        guard let bundle = Bundle(url: app), bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
-              let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-              !isNewer(tag, than: version), !isNewer(version, than: tag)
-        else { throw UpdateError.invalid }
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
-        if let requirement = try ownRequirement() {
-            var code: SecStaticCode?
-            guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-                  SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), requirement) == errSecSuccess
-            else { throw UpdateError.otherDeveloper }
-        }
-        return app
-    }
-
-    /// What macOS itself recognizes this app by: its identifier and the developer who signed it.
-    /// Nil for a copy signed ad hoc (built from source, or 1.4.3 and older), which has no developer to compare with.
-    private static func ownRequirement() throws -> SecRequirement? {
-        var code: SecStaticCode?
-        var info: CFDictionary?
-        var requirement: SecRequirement?
-        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess, let code,
-              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let info = info as? [CFString: Any]
-        else { throw UpdateError.otherDeveloper }
-        guard info[kSecCodeInfoTeamIdentifier] != nil else { return nil }
-        guard SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement
-        else { throw UpdateError.otherDeveloper }
-        return requirement
-    }
-
-    private static func replaceRunningApp(with app: URL) throws {
-        let current = Bundle.main.bundleURL
-        guard FileManager.default.isWritableFile(atPath: current.deletingLastPathComponent().path) else { throw UpdateError.notWritable }
-        _ = try FileManager.default.replaceItemAt(current, withItemAt: app)
-    }
-
-    private static func run(_ tool: String, _ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw UpdateError.tool(tool) }
-    }
-
-    private func restartWhenIdle() {
-        guard canRestart() else {
-            after(5) { [weak self] in self?.restartWhenIdle() }
-            return
-        }
-        // a small shell outlives this process and opens the new copy once this one is gone
-        let relaunch = Process()
-        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
-        relaunch.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundleURL.path]
-        try? relaunch.run()
-        NSApp.terminate(nil)
-    }
-
-    private func inform(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = message
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
 }
 
 // MARK: - App
@@ -2075,13 +1996,25 @@ final class Updater {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = Controller()
-    private let updater = Updater()
     private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // a second copy (say, one in Applications and one in Downloads) would draw every bar twice
         let copies = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
         if copies.contains(where: { $0 != .current }) {
+            NSApp.terminate(nil)
+            return
+        }
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "local.finderpathbar").isEmpty {
+            let alert = NSAlert()
+            alert.messageText = L10n.text(
+                "Quit the original Finder Address Bar first",
+                "Nejprve ukončete původní Adresní řádek Finderu")
+            alert.informativeText = L10n.text(
+                "Both apps draw a bar in the same Finder windows and use the same keyboard shortcuts.",
+                "Obě aplikace zobrazují řádek ve stejných oknech Finderu a používají stejné klávesové zkratky.")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
             NSApp.terminate(nil)
             return
         }
@@ -2093,8 +2026,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         controller.start()
-        updater.canRestart = { [weak self] in !(self?.controller.isEditing ?? false) }
-        updater.start()
     }
 
     /// Asked once, on first launch, before macOS shows its own prompt about controlling Finder.
@@ -2121,7 +2052,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let rowBox = NSButton(checkboxWithTitle: L10n.text("Reserve a row in Finder", "Vyhradit ve Finderu řádek"), target: nil, action: nil)
         let loginBox = NSButton(checkboxWithTitle: L10n.text("Start at login", "Spouštět po přihlášení"), target: nil, action: nil)
         rowBox.state = .on
-        loginBox.state = .on
+        loginBox.state = .off
         let boxes = NSStackView(views: (askRow ? [rowBox] : []) + (askLogin ? [loginBox] : []))
         boxes.orientation = .vertical
         boxes.alignment = .leading
@@ -2168,8 +2099,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         add(L10n.text("Launch at Login", "Spouštět po přihlášení"), #selector(toggleLoginItem), to: menu).state = SMAppService.mainApp.status == .enabled ? .on : .off
-        add(L10n.text("Update Automatically", "Automaticky aktualizovat"), #selector(toggleAutoUpdate), to: menu).state = Prefs.autoUpdate ? .on : .off
-        add(L10n.text("Check for Updates…", "Zkontrolovat aktualizace…") + " (\(Updater.currentVersion))", #selector(checkForUpdates), to: menu)
         menu.addItem(.separator())
         add(L10n.text("Quit", "Ukončit"), #selector(quit), to: menu)
     }
@@ -2199,9 +2128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSSound.beep()
         }
     }
-
-    @objc private func toggleAutoUpdate() { Prefs.autoUpdate.toggle() }
-    @objc private func checkForUpdates() { updater.check(manually: true) }
 
     @objc private func openAutomationSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {

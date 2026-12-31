@@ -5,8 +5,6 @@
 **Editovatelný adresní řádek z Průzkumníka Windows v každém okně Finderu na macOS.**<br>
 Napíšete nebo vložíte cestu, stisknete Enter a okno na ni přejde.
 
-[![Poslední vydání](https://img.shields.io/github/v/release/Thominho/finder-address-bar?label=vyd%C3%A1n%C3%AD&color=0a84ff)](https://github.com/Thominho/finder-address-bar/releases/latest)
-[![Stažení](https://img.shields.io/github/downloads/Thominho/finder-address-bar/total?label=sta%C5%BEen%C3%AD&color=34c759)](https://github.com/Thominho/finder-address-bar/releases)
 [![macOS 13 nebo novější](https://img.shields.io/badge/macOS-13%2B-555?logo=apple&logoColor=white)](#požadavky)
 [![Licence MIT](https://img.shields.io/github/license/Thominho/finder-address-bar?label=licence&color=555)](LICENSE)
 
@@ -25,11 +23,16 @@ Napíšete nebo vložíte cestu, stisknete Enter a okno na ni přejde.
 
 ## Instalace
 
+Toto je fork aplikace [Finder Address Bar od Thominho](https://github.com/Thominho/finder-address-bar). Pro sestavení na vlastním Macu nainstalujte Xcode nebo Command Line Tools (`xcode-select --install`). Před spuštěním forku ukončete původní aplikaci, aby se adresní řádky nezobrazovaly dvakrát.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Thominho/finder-address-bar/main/install.sh | bash
+git clone https://github.com/hartmannjanhighcat/finder-address-bar.git
+cd finder-address-bar
+./build.sh
+open FinderPathBarFork.app
 ```
 
-Vložte do Terminálu a stiskněte Enter. Aplikace se uloží do složky Aplikace, spustí se a dál se aktualizuje sama. Chcete ji raději stáhnout nebo sestavit sami? Viz [další způsoby instalace](#další-způsoby-instalace).
+Sestavením vznikne lokálně podepsaná aplikace `FinderPathBarFork.app` s vlastním nastavením. Můžete ji přesunout do složky Aplikace. Při aktualizaci fork ukončete, stáhněte aktuální zdrojový kód a spusťte znovu `./build.sh`. Pokud jste aplikaci přesunuli do složky Aplikace, zkopírujte tam novou verzi.
 
 ## K čemu to je
 
@@ -74,7 +77,7 @@ Soubory přetažené na název složky se do ní přesunou, stejně jako na řá
 
 - Každé okno má vlastní řádek, který se s oknem přesouvá a mění velikost.
 - Žádná injektáž kódu, SIP zůstává zapnutá. Jediné oprávnění je *Automatizace → Finder*; žádné Zpřístupnění ani Nahrávání obrazovky.
-- Česky i anglicky, aktualizuje se sama z vydání tohoto repozitáře.
+- K dispozici v češtině a angličtině.
 
 ## Ovládání
 
@@ -93,47 +96,18 @@ Soubory přetažené na název složky se do ní přesunou, stejně jako na řá
 | <kbd>↓</kbd> <kbd>↑</kbd> | procházet návrhy |
 | <kbd>Esc</kbd> | zavřít návrhy; podruhé ukončit psaní |
 
-Ikona v řádku nabídek nabízí umístění (pod panelem nástrojů, nebo dole místo řádku cesty Finderu), jemný posun, spouštění po přihlášení, aktualizace a ukončení.
+Pomocí ikony v řádku nabídek můžete změnit umístění, doladit posun, zapnout spouštění po přihlášení nebo aplikaci ukončit.
 
 ## Požadavky
 
-macOS 13 nebo novější, Apple silicon i Intel. Vyvíjeno a zkoušeno jen na macOS 26 (Tahoe); na jiných verzích může řádek sedět o pár bodů vedle, viz [Doladění](#doladění).
+macOS 13 nebo novější, Apple silicon i Intel. Rozložení oken Finderu se mezi verzemi macOS liší. Nastavení polohy popisuje [Doladění](#doladění).
 
-## Další způsoby instalace
+## První spuštění
 
-[Jeden příkaz](#instalace) nahoře je nejjednodušší: nic se nesestavuje, Xcode není potřeba a nic se nikam nepřetahuje.
-
-<details>
-<summary><b>Raději stáhnout aplikaci</b></summary>
-<br>
-
-1. Stáhněte **[FinderPathBar.zip](https://github.com/Thominho/finder-address-bar/releases/latest/download/FinderPathBar.zip)** a dvojklikem ho rozbalte.
-2. Přetáhněte `FinderPathBar` do složky Aplikace a otevřete ho.
-3. macOS se jednou zeptá, jestli otevřít aplikaci staženou z internetu. Klikněte na **Otevřít**. Aplikace je podepsaná certifikátem Developer ID a notarizovaná u Applu.
-
-</details>
-
-<details>
-<summary><b>Sestavení ze zdrojového kódu</b></summary>
-<br>
-
-Potřebujete Xcode nebo Command Line Tools (`xcode-select --install`).
-
-```bash
-git clone https://github.com/Thominho/finder-address-bar.git
-cd finder-address-bar
-./build.sh
-open FinderPathBar.app
-```
-
-</details>
-
-### První spuštění
-
-1. Aplikace nabídne dvě volby, obě zaškrtnuté. Nechte je tak a klikněte na **Pokračovat**:
+1. Zvolte, zda vyhradit řádek a spouštět aplikaci po přihlášení, a klikněte na **Pokračovat**:
    - **Vyhradit ve Finderu řádek**: Finder pak pod panelem nástrojů drží prázdný řádek (řádek panelů) a adresní řádek leží přesně na něm, takže nic nezakrývá. Nová okna Finderu ho dostanou automaticky; v oknech, která už jsou otevřená, jednou zvolte **Zobrazení → Zobrazit řádek panelů**.
    - **Spouštět po přihlášení**: jinak řádek po restartu zmizí, dokud aplikaci znovu neotevřete.
-2. macOS se zeptá, jestli smí FinderPathBar **ovládat Finder**. Povolte to, jinak aplikace nezjistí ani nezmění složku, kterou okno zobrazuje.
+2. macOS se zeptá, jestli smí Finder Address Bar (Fork) **ovládat Finder**. Povolte to, aby aplikace mohla zjistit a změnit složku zobrazenou v okně Finderu.
 3. V řádku nabídek se objeví ikona složky. Všechno ostatní je v její nabídce.
 
 > [!NOTE]
@@ -154,20 +128,6 @@ Finder nejde rozšířit o skutečný řádek v panelu nástrojů, takže jde o 
 
 </details>
 
-<details>
-<summary><b>Aktualizace</b></summary>
-<br>
-
-Při spuštění a pak každých šest hodin se aplikace podívá na nejnovější vydání tohoto repozitáře. Když se ke GitHubu nedostane, třeba hned po přihlášení, než se připojí síť, zkusí to znovu za pár minut. Když najde novější verzi, stáhne ji, ověří, že jde o stejnou aplikaci v ohlášené verzi, neporušenou a podepsanou stejným vývojářem, nahradí se a znovu spustí. Pokud zrovna píšete do řádku, počká.
-
-- Volba **Automaticky aktualizovat** v nabídce u ikony v řádku nabídek to vypne.
-- **Zkontrolovat aktualizace…** zkontroluje hned a řekne výsledek.
-- Verze 1.0 a 1.1 se samy aktualizovat neumí. Spusťte instalační příkaz ještě jednou a dostanete aktuální verzi; od ní už aktualizace probíhají samy.
-- Aplikace se umí nahradit jen tam, kam smí zapisovat, což ve složce Aplikace normálně platí.
-- Vydání sestavuje GitHub Actions přímo z označeného zdrojového kódu ([release.yml](.github/workflows/release.yml)); co se změnilo, je v [seznamu změn](CHANGELOG.md).
-
-</details>
-
 <details id="doladění">
 <summary><b>Doladění</b></summary>
 <br>
@@ -177,7 +137,7 @@ Volby **Posunout o bod výš** a **Posunout o bod níž** v nabídce řádek pos
 Rozměry se dají změnit příkazem `defaults`, například:
 
 ```bash
-defaults write local.finderpathbar toolbarHeight -float 52
+defaults write io.github.hartmannjanhighcat.finder-address-bar toolbarHeight -float 52
 ```
 
 | Klíč | Výchozí | Význam |
@@ -191,7 +151,7 @@ defaults write local.finderpathbar toolbarHeight -float 52
 | `windowCornerRadius` | 26 | Zaoblení rohu okna (umístění dole) |
 | `terminal` | `com.apple.Terminal` | Bundle ID terminálu pro `cmd` a *Otevřít v terminálu*, např. `com.googlecode.iterm2` |
 
-Když se něco chová divně, příkaz `defaults write local.finderpathbar debug -bool true` zapne výpis toho, co aplikace dělá (viz aplikace Konzole).
+Když se něco chová divně, příkaz `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` zapne výpis toho, co aplikace dělá (viz aplikace Konzole).
 
 </details>
 
@@ -199,8 +159,8 @@ Když se něco chová divně, příkaz `defaults write local.finderpathbar debug
 <summary><b>Když něco nefunguje</b></summary>
 <br>
 
-- **Po restartu řádek zmizel.** Aplikace neběží. Otevřete FinderPathBar ze složky Aplikace a v nabídce u její ikony v řádku nabídek zapněte **Spouštět po přihlášení**.
-- **Řádek je vidět, ale neukazuje cestu.** FinderPathBar nemá povolení ovládat Finder. Povolte ho v **Nastavení systému → Soukromí a zabezpečení → Automatizace**.
+- **Po restartu řádek zmizel.** Otevřete Finder Address Bar (Fork) ze složky Aplikace a v nabídce u její ikony v řádku nabídek zapněte **Spouštět po přihlášení**.
+- **Řádek je vidět, ale neukazuje cestu.** Povolte aplikaci Finder Address Bar (Fork) ovládat Finder v **Nastavení systému → Soukromí a zabezpečení → Automatizace**.
 
 </details>
 
@@ -209,8 +169,8 @@ Když se něco chová divně, příkaz `defaults write local.finderpathbar debug
 <br>
 
 - Je to překryv, takže se při tažení nebo změně velikosti okna o zlomek vteřiny opožďuje.
-- Když má okno víc panelů, vyhrazený řádek zabere lišta panelů Finderu. V takovém okně se adresní řádek přesune dolů, přes řádek cesty Finderu.
-- Tlačítko **+** pro nový panel je pod řádkem schované. ⌘T funguje dál.
+- Když má okno víc panelů, zůstanou dostupné lišta panelů Finderu i tlačítko **+**. Při volbě **Pod panelem nástrojů** se adresní řádek umístí do volného místa těsně nad oknem. Pokud tam není místo, použije viditelný řádek cesty Finderu nebo volné místo pod oknem. Když není k dispozici ani jedna možnost, překryje spodní část okna.
+- V okně s jedním panelem adresní řádek ve vyhrazeném místě překrývá tlačítko **+**. Další panel otevřete klávesami ⌘T.
 - *Otevřít v novém okně* neumí místo okna otevřít panel: Finder k tomu bez oprávnění Zpřístupnění nenabízí žádnou cestu.
 - Zkoušeno na macOS 26 s výchozím panelem nástrojů Finderu. Jiné verze a styly panelu můžou potřebovat doladění popsané výše.
 
@@ -223,7 +183,7 @@ Když se něco chová divně, příkaz `defaults write local.finderpathbar debug
 V nabídce u ikony v řádku nabídek vypněte **Spouštět po přihlášení**, aplikaci ukončete a smažte. Pokud nechcete prázdný řádek, zvolte ve Finderu **Zobrazení → Skrýt řádek panelů**. Nastavení odstraníte takto:
 
 ```bash
-defaults delete local.finderpathbar
+defaults delete io.github.hartmannjanhighcat.finder-address-bar
 ```
 
 </details>

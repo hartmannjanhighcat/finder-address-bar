@@ -1,8 +1,7 @@
 name: Release
 
-# Pushing a tag such as v1.3.0 builds the app and publishes it as a GitHub release,
-# which the app's updater then installs for everyone.
-# Tags with a suffix (v1.3.0-rc1) become pre-releases, which the updater ignores.
+# Pushing a tag such as v1.3.0 builds the fork and publishes it as a GitHub release.
+# Tags with a suffix (v1.3.0-rc1) become pre-releases.
 #
 # The app is signed with a Developer ID certificate and notarized by Apple. Repository secrets needed for that:
 #   DEVELOPER_ID_P12           Developer ID Application certificate with its private key, exported as .p12, in base64
@@ -10,7 +9,7 @@ name: Release
 #   NOTARY_KEY_P8              App Store Connect team API key, content of the .p8 file
 #   NOTARY_KEY_ID              ID of that key
 #   NOTARY_ISSUER_ID           issuer ID shown above the keys
-# Without them the release fails: installed copies refuse an update that is not signed by the same developer.
+# These secrets are required to publish a signed and notarized release.
 on:
   push:
     tags: ["v*"]
@@ -84,5 +83,5 @@ jobs:
         run: |
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" FinderPathBar.zip \
-            --title "Finder Address Bar ${GITHUB_REF_NAME#v}" --notes-file notes.md "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" FinderPathBarFork.zip \
+            --title "Finder Address Bar (Fork) ${GITHUB_REF_NAME#v}" --notes-file notes.md "${flags[@]}"

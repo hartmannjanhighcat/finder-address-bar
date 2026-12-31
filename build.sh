@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds FinderPathBar.app.
-#   --zip        also packs it into FinderPathBar.zip
+# Builds FinderPathBarFork.app.
+#   --zip        also packs it into FinderPathBarFork.zip
 #   --notarize   has Apple notarize it first, then packs it (what a release does)
 #
 # SIGN_IDENTITY  certificate to sign with, e.g. "Developer ID Application: …"; without it the app is signed
@@ -10,9 +10,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="FinderPathBar.app"
-ZIP="FinderPathBar.zip"
-BIN="$APP/Contents/MacOS/FinderPathBar"
+NAME="FinderPathBarFork"
+APP="$NAME.app"
+ZIP="$NAME.zip"
+BIN="$APP/Contents/MacOS/$NAME"
 IDENTITY="${SIGN_IDENTITY:--}"
 MODE="${1:-}"
 

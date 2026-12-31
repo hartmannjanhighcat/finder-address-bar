@@ -2,6 +2,18 @@
 
 English first, then Czech. / Nejdřív anglicky, pak česky.
 
+## v1.4.5
+
+- The bar follows the selected Finder tab when you open or switch tabs. In a tabbed window it uses space above the window when available and otherwise moves to the bottom.
+- Breadcrumbs use quieter separators, keep the current folder legible in narrow windows, and expose their actions to VoiceOver.
+- The fork has its own app bundle and settings. Build and update it from this repository.
+
+Česky:
+
+- Adresní řádek sleduje vybraný panel při otevření i přepínání panelů ve Finderu. V okně s panely využije volné místo nad oknem, jinak se přesune dolů.
+- Cesta používá jemnější oddělovače, zůstává čitelná v úzkých oknech a její ovládací prvky jsou dostupné pro VoiceOver.
+- Fork má vlastní balík aplikace a nastavení. Sestavuje a aktualizuje se z tohoto repozitáře.
+
 ## v1.4.4
 
 - **The app is signed with a Developer ID and notarized by Apple.** macOS no longer blocks it when you download it in a browser, so the trip to **Open Anyway** in System Settings is gone.

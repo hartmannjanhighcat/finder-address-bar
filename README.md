@@ -5,8 +5,6 @@
 **The editable address bar of Windows Explorer, in every macOS Finder window.**<br>
 Type or paste a path, press Enter, and the window goes there.
 
-[![Latest release](https://img.shields.io/github/v/release/Thominho/finder-address-bar?label=release&color=0a84ff)](https://github.com/Thominho/finder-address-bar/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Thominho/finder-address-bar/total?color=34c759)](https://github.com/Thominho/finder-address-bar/releases)
 [![macOS 13 or later](https://img.shields.io/badge/macOS-13%2B-555?logo=apple&logoColor=white)](#requirements)
 [![MIT license](https://img.shields.io/github/license/Thominho/finder-address-bar?color=555)](LICENSE)
 
@@ -25,11 +23,16 @@ Type or paste a path, press Enter, and the window goes there.
 
 ## Install
 
+This is a fork of [Thominho's Finder Address Bar](https://github.com/Thominho/finder-address-bar). To build it locally, install Xcode or the Command Line Tools (`xcode-select --install`). Quit any running copy of the upstream app before opening the fork so only one app draws the bars.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Thominho/finder-address-bar/main/install.sh | bash
+git clone https://github.com/hartmannjanhighcat/finder-address-bar.git
+cd finder-address-bar
+./build.sh
+open FinderPathBarFork.app
 ```
 
-Paste into Terminal and press Enter. The app lands in Applications, starts, and from then on updates itself. Prefer to download it or build it yourself? See [other ways to install](#other-ways-to-install).
+The build produces a locally signed `FinderPathBarFork.app` with its own settings. You can move it to Applications. To update it, quit the fork, pull the latest source and rerun `./build.sh`. If you moved it to Applications, copy the new bundle there.
 
 ## Why
 
@@ -74,7 +77,7 @@ Drop files on a folder name to move them there, like on Finder's own path bar. H
 
 - One bar per window, following it as you move or resize it.
 - No code injection, SIP stays on. The only permission is *Automation → Finder*; no Accessibility, no Screen Recording.
-- English and Czech, updates itself from this repository's releases.
+- Available in English and Czech.
 
 ## Keys and clicks
 
@@ -93,47 +96,18 @@ Drop files on a folder name to move them there, like on Finder's own path bar. H
 | <kbd>↓</kbd> <kbd>↑</kbd> | move through the suggestions |
 | <kbd>Esc</kbd> | close the suggestions; press again to stop typing |
 
-The menu bar icon has the placement (below the toolbar, or at the bottom over Finder's path bar), fine position adjustment, launch at login, updates and quit.
+Use the menu bar icon to position the bar, adjust its offset, launch at login or quit.
 
 ## Requirements
 
-macOS 13 or later, Apple silicon or Intel. Developed and tested on macOS 26 (Tahoe) only; on other versions the bar may sit a few points off, see [Tuning](#tuning).
+macOS 13 or later, Apple silicon or Intel. Finder's window layout varies between macOS versions. See [Tuning](#tuning) for alignment controls.
 
-## Other ways to install
+## First launch
 
-The [one command](#install) above is the easiest way: nothing to build, no Xcode, nothing to move around.
-
-<details>
-<summary><b>Download the app instead</b></summary>
-<br>
-
-1. Download **[FinderPathBar.zip](https://github.com/Thominho/finder-address-bar/releases/latest/download/FinderPathBar.zip)** and double-click it to unpack.
-2. Drag `FinderPathBar` into the Applications folder and open it.
-3. macOS asks once whether to open an app downloaded from the internet. Click **Open**. The app is signed with a Developer ID and notarized by Apple.
-
-</details>
-
-<details>
-<summary><b>Build from source</b></summary>
-<br>
-
-Needs Xcode or the Command Line Tools (`xcode-select --install`).
-
-```bash
-git clone https://github.com/Thominho/finder-address-bar.git
-cd finder-address-bar
-./build.sh
-open FinderPathBar.app
-```
-
-</details>
-
-### First launch
-
-1. The app offers two settings, both ticked. Keep them and click **Continue**:
+1. Choose whether to reserve a row and start at login, then click **Continue**:
    - **Reserve a row in Finder**: Finder then keeps an empty row under the toolbar (its tab bar) and the address bar sits exactly on it, so it covers nothing. New Finder windows get the row automatically; in windows that are already open choose **View → Show Tab Bar** once.
    - **Start at login**: otherwise the bar disappears after a restart until you open the app again.
-2. macOS asks whether FinderPathBar may **control Finder**. Allow it, otherwise the app cannot read or change the folder a window shows.
+2. macOS asks whether Finder Address Bar (Fork) may **control Finder**. Allow it so the app can read and change the folder shown in a Finder window.
 3. A folder icon appears in the menu bar. Everything else is in its menu.
 
 > [!NOTE]
@@ -154,20 +128,6 @@ Finder cannot be extended with a real toolbar row, so this is a small background
 
 </details>
 
-<details>
-<summary><b>Updates</b></summary>
-<br>
-
-When it starts and then every six hours, the app looks at the latest release of this repository. If GitHub cannot be reached, for example right after login before the network is up, it tries again after a few minutes. If there is a newer version it downloads it, checks that it is the same app in the announced version, intact and signed by the same developer, replaces itself and restarts. If you are typing in the bar at that moment, it waits.
-
-- **Update Automatically** in the menu bar icon turns this off.
-- **Check for Updates…** checks right away and tells you the result.
-- Versions 1.0 and 1.1 cannot update themselves yet. Run the install command once more to get the current version; from then on updates are automatic.
-- The app can only replace itself where it is allowed to write, which is normally the case in Applications.
-- Releases are built by GitHub Actions straight from the tagged source ([release.yml](.github/workflows/release.yml)); what changed is in the [changelog](CHANGELOG.md).
-
-</details>
-
 <details id="tuning">
 <summary><b>Tuning</b></summary>
 <br>
@@ -177,7 +137,7 @@ When it starts and then every six hours, the app looks at the latest release of 
 The layout numbers can be changed with `defaults`, for example:
 
 ```bash
-defaults write local.finderpathbar toolbarHeight -float 52
+defaults write io.github.hartmannjanhighcat.finder-address-bar toolbarHeight -float 52
 ```
 
 | Key | Default | Meaning |
@@ -191,7 +151,7 @@ defaults write local.finderpathbar toolbarHeight -float 52
 | `windowCornerRadius` | 26 | Corner radius of the window (bottom placement) |
 | `terminal` | `com.apple.Terminal` | Bundle ID of the terminal for `cmd` and *Open in Terminal*, e.g. `com.googlecode.iterm2` |
 
-If something misbehaves, `defaults write local.finderpathbar debug -bool true` makes the app log what it does (see Console.app).
+If something misbehaves, `defaults write io.github.hartmannjanhighcat.finder-address-bar debug -bool true` makes the app log what it does (see Console.app).
 
 </details>
 
@@ -199,8 +159,8 @@ If something misbehaves, `defaults write local.finderpathbar debug -bool true` m
 <summary><b>Troubleshooting</b></summary>
 <br>
 
-- **The bar is gone after a restart.** The app is not running. Open FinderPathBar from Applications and turn on **Launch at Login** in its menu bar icon.
-- **The bar is there but shows no path.** FinderPathBar is not allowed to control Finder. Allow it in **System Settings → Privacy & Security → Automation**.
+- **The bar is gone after a restart.** Open Finder Address Bar (Fork) from Applications and turn on **Launch at Login** in its menu bar icon.
+- **The bar is there but shows no path.** Allow Finder Address Bar (Fork) to control Finder in **System Settings → Privacy & Security → Automation**.
 
 </details>
 
@@ -209,8 +169,8 @@ If something misbehaves, `defaults write local.finderpathbar debug -bool true` m
 <br>
 
 - It is an overlay, so it trails a fraction of a second behind while you drag or resize a window.
-- With more than one tab in a window, Finder's tab strip takes the reserved row. In that window the bar moves to the bottom, over Finder's path bar.
-- The **+** button for a new tab is hidden under the bar. ⌘T still works.
+- With multiple tabs, Finder's tab strip and **+** button stay available. With **Below the Toolbar** selected, the address bar uses clear space just above the window when available. It then tries Finder's visible path bar or clear space below the window. If none of those positions fits, it overlays the bottom of the window.
+- In a single-tab window using the reserved row, the address bar covers the **+** button. Press ⌘T to open the next tab.
 - *Open in New Window* cannot open a tab instead: Finder offers no way to do that without the Accessibility permission.
 - Tested on macOS 26 with the default Finder toolbar. Other versions and toolbar styles may need the tuning above.
 
@@ -223,7 +183,7 @@ If something misbehaves, `defaults write local.finderpathbar debug -bool true` m
 Turn off **Launch at Login** in the menu bar icon, quit, and delete the app. In Finder choose **View → Hide Tab Bar** if you do not want the empty row. To remove the settings:
 
 ```bash
-defaults delete local.finderpathbar
+defaults delete io.github.hartmannjanhighcat.finder-address-bar
 ```
 
 </details>

@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>FinderPathBar</string>
+	<string>FinderPathBarFork</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.finderpathbar</string>
+	<string>io.github.hartmannjanhighcat.finder-address-bar</string>
 	<key>CFBundleName</key>
-	<string>FinderPathBar</string>
+	<string>FinderPathBarFork</string>
 	<key>CFBundleDisplayName</key>
-	<string>Finder Address Bar</string>
+	<string>Finder Address Bar (Fork)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4.4</string>
+	<string>1.4.5</string>
 	<key>CFBundleVersion</key>
-	<string>9</string>
+	<string>10</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleLocalizations</key>
