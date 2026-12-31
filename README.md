@@ -44,7 +44,7 @@ Finder shows you where you are, but it does not let you simply type where you wa
 
 ### Type where you want to go
 
-Press <kbd>⌘</kbd> <kbd>L</kbd> or click empty space in the bar, then type or paste a path. Suggestions show up as you type; <kbd>Tab</kbd> or a click completes, <kbd>Enter</kbd> goes there.
+Click a folder name or empty space in the bar, or press <kbd>⌘</kbd> <kbd>L</kbd>, to select the whole path. Type or paste a new path and press <kbd>Enter</kbd> to go there. Select a suggestion or press <kbd>Tab</kbd> to complete it.
 
 <p align="center">
   <picture>
@@ -59,7 +59,7 @@ Press <kbd>⌘</kbd> <kbd>L</kbd> or click empty space in the bar, then type or 
 
 ### Click through the path
 
-The path shows as folder names; click one to go there. The **›** after a folder lists its subfolders, like in Windows Explorer, and the **…** at the start lists the folders that do not fit. <kbd>⌘</kbd>-click or a middle click opens a folder in a new window.
+Right-click a folder name and choose **Go to Folder** to open it in the current window. The **›** after a folder lists its subfolders, and the **…** at the start lists the folders that do not fit. <kbd>⌘</kbd>-click or a middle click opens a folder in a new window.
 
 ### Work with folders
 
@@ -86,12 +86,11 @@ Drop files on a folder name to move them there, like on Finder's own path bar. H
 | Do this | To |
 | --- | --- |
 | <kbd>⌘</kbd> <kbd>L</kbd> or <kbd>⌃</kbd> <kbd>L</kbd> | type in the bar of the front Finder window (while Finder is active) |
-| Click a folder name | go to that folder |
+| Click a folder name or empty space | edit the path with the whole address selected |
 | Click **›** after a folder | choose one of its subfolders |
-| Right-click a folder name | open it in a new window, the terminal or VS Code, copy its path |
+| Right-click a folder name | go to that folder, open it in a new window, the terminal or VS Code, or copy its path |
 | <kbd>⌘</kbd>-click a folder name | open it in a new window |
 | Drop files on a folder name | move them there; with <kbd>⌥</kbd> copy, with <kbd>⌘</kbd> move even to another disk |
-| Click empty space in the bar | type a path; the whole path is selected |
 | Type `cmd`, `terminal` or `code` | open the folder in the terminal or VS Code |
 | <kbd>Enter</kbd> | go to the folder, open the file or the web address |
 | <kbd>Tab</kbd> | complete a folder name |

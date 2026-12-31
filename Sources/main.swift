@@ -517,9 +517,12 @@ enum FolderMenus {
     }
 
     /// The right-click menu of a folder in the bar.
-    static func actions(for path: String, perform: @escaping (FolderAction) -> Void) -> NSMenu {
+    static func actions(goToFolder: (() -> Void)?, perform: @escaping (FolderAction) -> Void) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
+        if let goToFolder {
+            menu.addItem(ActionMenuItem(L10n.text("Go to Folder", "Přejít do složky"), handler: goToFolder))
+        }
         menu.addItem(ActionMenuItem(L10n.text("Open in New Window", "Otevřít v novém okně")) { perform(.newWindow) })
         menu.addItem(ActionMenuItem(L10n.text("Open in Terminal", "Otevřít v terminálu")) { perform(.terminal) })
         if FolderApps.app(for: .editor) != nil {
@@ -591,6 +594,11 @@ final class BarBackgroundView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit is NSImageView ? self : hit
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control), let menu = menu(for: event) {
             NSMenu.popUpContextMenu(menu, with: event, for: self)
@@ -605,12 +613,17 @@ final class BarBackgroundView: NSView {
 final class PathField: NSTextField {
     var onFocus: (() -> Void)?
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func mouseDown(with event: NSEvent) {
-        if let panel = window as? BarPanel, panel.deferFocusIfNeeded() { return }
-        (window as? BarPanel)?.prepareForEditing()
+        let panel = window as? BarPanel
+        let startsEditing = panel?.isEditing == false
+        if startsEditing {
+            if panel?.deferFocusIfNeeded() == true { return }
+            panel?.prepareForEditing()
+        }
         super.mouseDown(with: event)
-        // the first click selects the whole path, like Windows Explorer
-        currentEditor()?.selectAll(nil)
+        if startsEditing { currentEditor()?.selectAll(nil) }
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -622,7 +635,7 @@ final class PathField: NSTextField {
 
 /// One clickable folder name in the bar, or one of the › and … buttons that open a menu.
 final class CrumbButton: NSView {
-    /// Click: go to the folder.
+    /// Click the folder name to edit the path.
     var onClick: (() -> Void)?
     /// ⌘-click or middle click.
     var onOpenInNewWindow: (() -> Void)?
@@ -646,8 +659,7 @@ final class CrumbButton: NSView {
     private var hovering = false { didSet { needsDisplay = true } }
     private var dropping = false { didSet { needsDisplay = true } }
 
-    init(title: String, current: Bool = false, symbolName: String? = nil, symbolSize: CGFloat = 9,
-         accessibilityLabel: String? = nil) {
+    init(title: String, current: Bool = false, symbolName: String? = nil, accessibilityLabel: String? = nil) {
         label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 13, weight: current ? .semibold : .regular)
         label.textColor = .labelColor
@@ -655,7 +667,7 @@ final class CrumbButton: NSView {
         label.usesSingleLineMode = true
         if let symbolName {
             symbol.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: symbolSize, weight: .semibold))
+                .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
         }
         padding = symbol.image == nil ? 6 : 4
         super.init(frame: .zero)
@@ -707,7 +719,7 @@ final class CrumbButton: NSView {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
-    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { !isHidden && frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func accessibilityPerformPress() -> Bool {
@@ -724,15 +736,17 @@ final class CrumbButton: NSView {
             hovering = true
             onPress()
             hovering = false
+        } else if !event.modifierFlags.contains(.command) {
+            onClick?()
         }
     }
 
     override func mouseUp(with event: NSEvent) {
         hovering = false
-        guard onPress == nil, !event.modifierFlags.contains(.control),
+        guard onPress == nil, event.modifierFlags.contains(.command), !event.modifierFlags.contains(.control),
               bounds.contains(convert(event.locationInWindow, from: nil))
         else { return }
-        if event.modifierFlags.contains(.command), let onOpenInNewWindow { onOpenInNewWindow() } else { onClick?() }
+        onOpenInNewWindow?()
     }
 
     override func otherMouseDown(with event: NSEvent) {}
@@ -810,7 +824,7 @@ final class CrumbButton: NSView {
 }
 
 /// The path as clickable folder names, like the address bar in Windows Explorer.
-/// A click on empty space switches to typing; the › after a folder lists its subfolders.
+/// Click a folder name or empty space to edit; the › after a folder lists its subfolders.
 final class BreadcrumbView: NSView {
     var onNavigate: ((String) -> Void)?
     var onEdit: (() -> Void)?
@@ -865,7 +879,8 @@ final class BreadcrumbView: NSView {
         segments = Self.segments(of: path)
         buttons = segments.enumerated().map { index, segment in
             let button = CrumbButton(title: segment.title, current: index == segments.count - 1)
-            button.onClick = { [weak self] in self?.onNavigate?(segment.path) }
+            button.onClick = { [weak self] in self?.onEdit?() }
+            button.setAccessibilityHelp(L10n.text("Edit the full path", "Upravit celou cestu"))
             button.onOpenInNewWindow = { [weak self] in self?.onAction?(.newWindow, segment.path) }
             button.contextMenu = { [weak self] in self?.folderMenu?(segment.path) }
             button.dropFolder = segment.path
@@ -1108,8 +1123,6 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     private let icon = NSImageView()
     private let field = PathField()
     private let crumbs = BreadcrumbView()
-    private let editButton = CrumbButton(title: "Edit Address", symbolName: "pencil", symbolSize: 11,
-                                         accessibilityLabel: L10n.text("Edit Address", "Upravit adresu"))
     private let suggestions = SuggestionPanel()
 
     init(finderWindowID: Int) {
@@ -1148,7 +1161,6 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             self.onNavigate?(self, path)
         }
         crumbs.onEdit = { [weak self] in self?.requestFocus() }
-        editButton.onClick = { [weak self] in self?.requestFocus() }
         crumbs.onAction = { [weak self] action, path in
             guard let self else { return }
             self.onAction?(self, action, path)
@@ -1163,7 +1175,7 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
         contentView = background.materialView()
         background.frame = contentView?.bounds ?? .zero
-        for view in [icon, field, crumbs, editButton] as [NSView] {
+        for view in [icon, field, crumbs] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             background.addSubview(view)
         }
@@ -1176,13 +1188,9 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
             field.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -10),
             field.centerYAnchor.constraint(equalTo: background.centerYAnchor),
             crumbs.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 2),
-            crumbs.trailingAnchor.constraint(equalTo: editButton.leadingAnchor, constant: -3),
+            crumbs.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
             crumbs.topAnchor.constraint(equalTo: background.topAnchor),
             crumbs.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            editButton.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -6),
-            editButton.centerYAnchor.constraint(equalTo: background.centerYAnchor),
-            editButton.widthAnchor.constraint(equalToConstant: 22),
-            editButton.heightAnchor.constraint(equalToConstant: 22),
         ])
         showEditor(false)
     }
@@ -1192,7 +1200,6 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
         let useField = editing || path.isEmpty
         field.isHidden = !useField
         crumbs.isHidden = useField
-        editButton.isHidden = useField
     }
 
     // The panel takes the keyboard only while typing; otherwise AppKit would hand it to another bar instead of Finder.
@@ -1234,7 +1241,11 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
     func folderMenu(for folder: String? = nil) -> NSMenu? {
         let folder = folder ?? path
         guard !folder.isEmpty, !isEditing else { return nil }
-        return FolderMenus.actions(for: folder) { [weak self] action in
+        let goToFolder: (() -> Void)? = folder == path ? nil : { [weak self] in
+            guard let self else { return }
+            self.onNavigate?(self, folder)
+        }
+        return FolderMenus.actions(goToFolder: goToFolder) { [weak self] action in
             guard let self else { return }
             self.onAction?(self, action, folder)
         }
@@ -1244,7 +1255,11 @@ final class BarPanel: NSPanel, NSTextFieldDelegate, NSWindowDelegate {
 
     func beginEditing() {
         prepareForEditing()
-        if makeFirstResponder(field) { field.currentEditor()?.selectAll(nil) }
+        guard makeFirstResponder(field), let editor = field.currentEditor() else { return }
+        editor.selectAll(nil)
+        if UserDefaults.standard.bool(forKey: "debug") {
+            NSLog("FinderPathBar: opened path editor for Finder window %ld", finderWindowID)
+        }
     }
 
     func endEditing(revert: Bool) {
@@ -1556,9 +1571,7 @@ final class Controller: NSObject {
         }
         guard let bar = bars[id], bar.isVisible else { return false }
         bar.beginEditing()
-        guard bar.isEditing else { return false }
-        debug("opened path editor for Finder window \(id)")
-        return true
+        return bar.isEditing
     }
 
     private var finderIsFrontmost: Bool {

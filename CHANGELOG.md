@@ -2,6 +2,14 @@
 
 English first, then Czech. / Nejdřív anglicky, pak česky.
 
+## v1.4.8
+
+- Click a folder name or empty space in the address bar to edit and select the whole path. Folder navigation is available in the context menu.
+
+Česky:
+
+- Kliknutím na název složky nebo volné místo v adresním řádku otevřete pole a označíte celou cestu. Do složky lze přejít z místní nabídky.
+
 ## v1.4.7
 
 - The address bar follows Finder more closely during fast drags and window resizes.

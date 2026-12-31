@@ -44,7 +44,7 @@ Finder ukáže, kde jste, ale nedovolí jednoduše napsat, kam chcete. Vestavěn
 
 ### Napište, kam chcete
 
-Stiskněte <kbd>⌘</kbd> <kbd>L</kbd> nebo klikněte do prázdného místa v řádku a napište nebo vložte cestu. Při psaní se nabízejí návrhy; <kbd>Tab</kbd> nebo kliknutí doplní, <kbd>Enter</kbd> přejde.
+Klikněte na název složky nebo volné místo v řádku nebo stiskněte <kbd>⌘</kbd> <kbd>L</kbd>. Celá cesta se označí a můžete ji přepsat nebo vložit novou. Kliknutím na návrh či stiskem <kbd>Tab</kbd> cestu doplníte, klávesou <kbd>Enter</kbd> ji otevřete.
 
 <p align="center">
   <picture>
@@ -59,7 +59,7 @@ Stiskněte <kbd>⌘</kbd> <kbd>L</kbd> nebo klikněte do prázdného místa v ř
 
 ### Proklikejte se cestou
 
-Cesta se ukazuje jako názvy složek; kliknutím do složky přejdete. **›** za složkou nabídne její podsložky, jako v Průzkumníku Windows, a **…** na začátku nabídne složky, které se nevešly. <kbd>⌘</kbd>-klik nebo kliknutí prostředním tlačítkem otevře složku v novém okně.
+Pravým tlačítkem klikněte na název složky a zvolte **Přejít do složky**, chcete-li ji otevřít ve stejném okně. **›** za složkou nabídne její podsložky a **…** na začátku nabídne složky, které se nevešly. <kbd>⌘</kbd>-klik nebo kliknutí prostředním tlačítkem otevře složku v novém okně.
 
 ### Práce se složkami
 
@@ -86,12 +86,11 @@ Soubory přetažené na název složky se do ní přesunou, stejně jako na řá
 | Co udělat | K čemu |
 | --- | --- |
 | <kbd>⌘</kbd> <kbd>L</kbd> nebo <kbd>⌃</kbd> <kbd>L</kbd> | psát do řádku předního okna Finderu (když je aktivní Finder) |
-| Kliknout na název složky | přejít do té složky |
+| Kliknout na název složky nebo volné místo | upravit cestu, která se celá označí |
 | Kliknout na **›** za složkou | vybrat některou z jejích podsložek |
-| Pravým tlačítkem na název složky | otevřít ji v novém okně, v terminálu nebo ve VS Code, zkopírovat cestu |
+| Pravým tlačítkem na název složky | přejít do složky, otevřít ji v novém okně, v terminálu nebo ve VS Code, případně zkopírovat cestu |
 | <kbd>⌘</kbd>-klik na název složky | otevřít ji v novém okně |
 | Přetáhnout soubory na název složky | přesunout je tam; s <kbd>⌥</kbd> zkopírovat, s <kbd>⌘</kbd> přesunout i na jiný disk |
-| Kliknout do prázdného místa v řádku | napsat cestu; celá cesta se označí |
 | Napsat `cmd`, `terminal` nebo `code` | otevřít složku v terminálu nebo ve VS Code |
 | <kbd>Enter</kbd> | přejít do složky, otevřít soubor nebo webovou adresu |
 | <kbd>Tab</kbd> | doplnit název složky |
